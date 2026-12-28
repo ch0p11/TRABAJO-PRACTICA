@@ -121,3 +121,7 @@ python monitor.py --no-gemini     # ignora GEMINI_API_KEY y usa solo reglas
   `.env` local (ignorado por git).
 - Respeta los términos de uso del sitio: el monitor hace 1–2 peticiones por hora
   (hasta 5 si estuvo mucho tiempo detenido).
+
+## Autor
+
+- [@ch0p11](https://github.com/ch0p11) · [Repositorio TRABAJO-PRACTICA](https://github.com/ch0p11/TRABAJO-PRACTICA)
