@@ -1086,7 +1086,7 @@ def process(args: argparse.Namespace) -> int:
                     token,
                     chat_id,
                     "🟢 <b>Monitor de oportunidades mineras activo</b>\n\n"
-                    f"Revisaré cada hora {len(SOURCES)} fuentes (Chile País Minero, portales de empleo y "
+                    f"Revisaré varias veces por hora {len(SOURCES)} fuentes (Chile País Minero, portales de empleo y "
                     "empresas mineras) y te avisaré cuando publiquen prácticas o memorias para "
                     "ingeniería en minas, o trabajos de aprendiz/trainee/sin experiencia en minería.\n"
                     f"⚠️ Revisión inicial: solo se alertan publicaciones de los últimos {FIRST_RUN_ALERT_DAYS} días.",
