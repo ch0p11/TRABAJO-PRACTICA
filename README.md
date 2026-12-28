@@ -1,22 +1,51 @@
-# Monitor Empleabilidad · Chile País Minero → Telegram
+# Monitor de oportunidades mineras → Telegram
 
-Revisa **cada hora** la sección [Empleabilidad](https://chilepaisminero.com/category/trabajo-y-capacitacion/)
-de Chile País Minero y envía una alerta a Telegram cuando aparece una publicación nueva de:
+Revisa varias veces por hora **9 fuentes de empleo y portales mineros** y envía una alerta a
+Telegram cuando aparece un aviso nuevo y relevante para un estudiante o egresado de
+**Ingeniería Civil en Minas / Ingeniería de Minas / Ingeniería Civil en Minas** en Chile:
 
-- 🎓 **Práctica profesional / memoria** para Ingeniería Civil en Minas (o carreras de ingeniería en minas).
-- 🧑‍🏭 **Aprendiz / trainee / sin experiencia / programa de graduados** en minería.
+- 🎓 **Práctica profesional / memoria / practicante / memorista** en minería (incluye
+  programas genéricos de prácticas y memorias de empresas mineras, y prácticas de ingeniería
+  en empresas proveedoras del sector cuando el aviso es claramente minero).
+- 🧑‍🏭 **Aprendiz / trainee / sin experiencia / programa de graduados / junior** en minería
+  (aquí también cuentan roles operativos o técnicos de entrada, aunque no pidan ingeniería).
 
-Corre en **GitHub Actions** (gratis en repos públicos; en privados consume minutos del plan, ~24 ejecuciones/día).
+El sesgo es **precisión primero**: se descartan noticias de personas ya contratadas, cargos
+con experiencia o jefaturas, prácticas de otras carreras (recursos humanos, prevención de
+riesgos, mecánica, electricidad, geología, logística, dibujo, etc.) y artículos o guías.
+
+Corre en **GitHub Actions** (gratis en repos públicos; en privados consume minutos del plan).
+El workflow se ejecuta **3 veces por hora** en minutos fuera de punto (`11`, `31` y `51` UTC)
+para que, aunque GitHub retrase u omita alguna corrida programada, las alertas sigan llegando
+con pocos minutos de atraso. También se puede lanzar a mano.
+
+## Fuentes revisadas
+
+| Fuente | Tipo | Qué aporta |
+|---|---|---|
+| Chile País Minero | API pública de WordPress | Noticias y convocatorias de empleabilidad minera |
+| Portal Minero | API pública con token embebido | Ofertas laborales del portal |
+| TrabajaEnMineria | Agregador JSON | Avisos de Chiletrabajos y portales de empresas mineras |
+| Computrabajo | HTML + detalle JSON-LD | Prácticas, minería, trainee, aprendiz, sin experiencia |
+| Laborum | API interna pública | Prácticas y trabajos sin experiencia (minería y general) |
+| Trabajando.com | HTML + API de detalle | Prácticas, minería y sin experiencia |
+| LinkedIn | Búsqueda pública de invitados | Prácticas y puestos junior/trainee en Chile |
+| ConTuTalento | WordPress (CPT laboral) | Avisos de empleabilidad minera |
+| Conecta CEIM | WordPress (CPT job-listings) | Ofertas del Centro de Entrenamiento Industrial y Minero |
+
+Cada fuente está aislada en `sources.py`: si una falla (caída, cambio de formato, bloqueo),
+las demás siguen funcionando y el error queda en el log.
 
 ## Estructura
 
 ```
 monitor-empleabilidad/
-├─ monitor.py                     # script principal
+├─ monitor.py                     # clasificador, estado, deduplicación, Telegram y CLI
+├─ sources.py                     # adaptadores de las 9 fuentes
 ├─ requirements.txt
 ├─ .env.example                   # variables para probar en local
-├─ state/seen.json                # historial de publicaciones ya vistas (se commitea solo)
-└─ .github/workflows/monitor.yml  # workflow: cron cada hora + ejecución manual
+├─ state/seen.json                # estado: vistos, fuentes inicializadas y huellas (se commitea solo)
+└─ .github/workflows/monitor.yml  # cron 3 veces/hora + ejecución manual
 ```
 
 ## 1. Configurar Telegram (una sola vez)
@@ -28,19 +57,19 @@ monitor-empleabilidad/
    - Escríbele a [@userinfobot](https://t.me/userinfobot) y copia tu `Id`, o
    - Deja el secreto `TELEGRAM_CHAT_ID` vacío: el script intenta detectarlo con `getUpdates`.
 
-> ⚠️ **Importante:** el token del bot que compartiste en el chat ya no es secreto. Cuando todo
-> funcione, revócalo en @BotFather con `/revoke` y actualiza el secreto `TELEGRAM_BOT_TOKEN`
-> (y tu `.env` local). Nunca escribas el token directamente en el repositorio.
+> ⚠️ **Importante:** si compartiste el token del bot en un chat, ya no es secreto. Revócalo
+> en @BotFather con `/revoke` y actualiza el secreto `TELEGRAM_BOT_TOKEN` (y tu `.env` local).
+> Nunca escribas el token directamente en el repositorio.
 
 ## 2. Subir a GitHub y configurar secretos
 
-1. Crea un repositorio en GitHub (privado o público) y sube esta carpeta:
+1. Crea un repositorio en GitHub (público o privado) y sube esta carpeta:
 
    ```bash
    cd monitor-empleabilidad
    git init
    git add .
-   git commit -m "Monitor de oportunidades Chile Pais Minero"
+   git commit -m "Monitor de oportunidades mineras multi-fuente"
    git branch -M main
    git remote add origin https://github.com/TU_USUARIO/TU_REPO.git
    git push -u origin main
@@ -54,23 +83,24 @@ monitor-empleabilidad/
    |---|---|---|
    | `TELEGRAM_BOT_TOKEN` | Sí | Token de @BotFather |
    | `TELEGRAM_CHAT_ID` | Sí | Tu chat_id (ver paso 1) |
-   | `GEMINI_API_KEY` | No (recomendado) | API key de [Google AI Studio](https://aistudio.google.com/apikey) |
+   | `GEMINI_API_KEY` | No | API key de [Google AI Studio](https://aistudio.google.com/apikey) |
 
-   Con `GEMINI_API_KEY` la clasificación y el resumen los hace Gemini; sin ella se usan
-   reglas por palabras clave (más estrictas, pueden omitir algunas convocatorias genéricas).
-
-   Opcional: en **Settings → Secrets and variables → Actions → Variables** puedes definir
-   `GEMINI_MODEL` (por defecto `gemini-2.5-flash`).
+   - Con `GEMINI_API_KEY`, los candidatos que pasan el prefiltro se confirman con Gemini
+     (`gemini-2.5-flash` por defecto), que además redacta el resumen. Si Gemini falla o no hay
+     clave, deciden las reglas deterministas (más estrictas).
+   - Opcional: en **Settings → Secrets and variables → Actions → Variables** puedes definir
+     `GEMINI_MODEL` y los topes de páginas de detalle por corrida:
+     `COMPUTRABAJO_MAX_DETAILS`, `LINKEDIN_MAX_DETAILS`, `TRABAJANDO_MAX_DETAILS` (por defecto 8).
 
 3. Verifica los permisos del workflow: **Settings → Actions → General → Workflow permissions**
-   debe estar en **Read and write permissions** (el workflow necesita hacer commit de
-   `state/seen.json` para recordar lo ya visto).
+   debe estar en **Read and write permissions** (el workflow commitea `state/seen.json` para
+   recordar lo ya visto y no repetir alertas).
 
-4. Prueba: pestaña **Actions → Monitor Empleabilidad → Run workflow**, marca
-   **“Enviar mensaje de prueba a Telegram”** y ejecuta. Debes recibir el mensaje de prueba
-   y, en la primera corrida, el aviso de “Monitor activo”.
+4. Prueba: pestaña **Actions → Monitor Empleabilidad → Run workflow**. Puedes marcar
+   **“Enviar mensaje de prueba a Telegram”** para recibir un mensaje de prueba y usar
+   **“Solo revisar y mostrar en el log”** (`dry_run`) para simular sin enviar ni guardar estado.
 
-5. Listo: el cron `0 * * * *` lo ejecutará cada hora en punto (UTC).
+5. Listo: el cron `11,31,51 * * * *` revisa las fuentes 3 veces por hora (UTC).
 
 ## 3. Ejecutar en local (opcional)
 
@@ -82,45 +112,60 @@ python monitor.py                 # revisión real (envía y guarda estado)
 python monitor.py --dry-run       # muestra en pantalla lo que haría, sin enviar ni guardar
 python monitor.py --test          # envía un mensaje de prueba a Telegram
 python monitor.py --chat-id       # detecta tu chat_id cuando le escribes al bot
-python monitor.py --reseed        # marca lo publicado como visto sin alertar
+python monitor.py --reseed        # marca todo lo publicado como visto sin alertar
 python monitor.py --no-gemini     # ignora GEMINI_API_KEY y usa solo reglas
 ```
 
+Para probar sin tocar el estado real ni enviar mensajes, apunta `STATE_FILE` a un archivo
+temporal y usa `--dry-run` (por ejemplo en PowerShell:
+`$env:STATE_FILE="$env:TEMP\prueba_seen.json"; python monitor.py --dry-run --no-gemini`).
+
 ## Cómo funciona
 
-- **Fuente:** API REST pública de WordPress (sin login, sin cookies ni tokens):
-  - `GET /wp-json/wp/v2/categories?slug=trabajo-y-capacitacion` → categoría **id 100 “Empleabilidad”**.
-  - `GET /wp-json/wp/v2/posts?categories=100&per_page=50&page=N&_fields=...` → últimas publicaciones.
-  - En cada corrida se pide la página 1 y se sigue paginando solo si todas son nuevas
-    (hasta 4 páginas), deteniéndose en la primera publicación ya vista.
-- **Prefiltro determinista** (`monitor.py`): detecta señales de práctica/memoria o de
-  aprendiz/trainee/sin experiencia/graduados, exige contexto minero y descarta falsos
-  positivos típicos (“mejores prácticas”, “prácticas operacionales”, “formación práctica”…).
-- **Clasificación:**
-  - Con `GEMINI_API_KEY`: solo los candidatos del prefiltro pasan a Gemini, que confirma
-    si es una convocatoria abierta relevante, el tipo (`practica` / `aprendiz`) y redacta
-    un resumen de 1–2 frases. Si Gemini falla, se usan las reglas deterministas.
-  - Sin `GEMINI_API_KEY`: deciden las reglas deterministas (exigen mención explícita de
-    la carrera de minas o lista de carreras donde aparezca “minas”).
-- **Estado:** `state/seen.json` guarda los IDs ya procesados. El workflow lo commitea solo
-  cuando hubo publicaciones nuevas; si no, no genera ruido.
-- **Primera corrida:** todas las publicaciones recientes se marcan como vistas; solo se
-  alertan coincidencias publicadas en los últimos `FIRST_RUN_ALERT_DAYS` (7) días para no
-  enviar avisos atrasados.
-- **Mensajes:** HTML de Telegram con tipo, título, fecha, resumen y enlace. Si un envío
-  falla, esa publicación no se marca como vista y se reintenta en la hora siguiente.
+- **Obtención (`sources.py`):** cada fuente devuelve avisos normalizados (id, título, empresa,
+  ubicación, texto, fechas, enlace) y omite los ya vistos. En tres bolsas (Computrabajo,
+  Trabajando.com y LinkedIn) se consulta la página de detalle solo a unos pocos candidatos
+  por corrida (tope configurable, por defecto 8) para leer la descripción completa; se
+  priorizan los que tienen pinta minera. LinkedIn espacia las consultas y se detiene si
+  responde `429`.
+- **Prefiltro y clasificación determinista (`monitor.py`):** detecta señales de práctica o
+  memoria (incluidos programas genéricos “prácticas y memorias” en minería) o de
+  aprendiz/trainee/sin experiencia/graduados; exige contexto minero y descarta falsos
+  positivos típicos (“mejores prácticas”, “prácticas operacionales/ambientales”, cargos que
+  coordinan prácticas, avisos “Junior / Senior”, títulos de carreras ajenas, etc.).
+- **Gemini (opcional):** solo los candidatos que pasan el prefiltro se envían a Gemini. Si
+  Gemini responde `relevante=false`, se descarta; si Gemini falla, se usa la regla
+  determinista.
+- **Estado v2 (`state/seen.json`):**
+  - `seen`: claves `fuente:id` → fecha GMT. Se poda a los 15.000 más recientes.
+  - `initialized_sources`: fuentes ya activadas. Una fuente nueva en un monitor que ya
+    tenía estado se **siembra** (sus avisos actuales se marcan vistos sin alertar) para
+    evitar una avalancha de alertas atrasadas.
+  - `alert_fingerprints`: huellas de URL y de título+empresa+ubicación para no alertar dos
+    veces el mismo aviso publicado en fuentes distintas.
+  - El formato v1 (solo Chile País Minero, IDs numéricos) se migra solo a v2.
+- **Primera corrida (estado vacío):** se marcan como vistos los avisos con más de
+  `FIRST_RUN_ALERT_DAYS` (7) días y se alertan solo los recientes; se envía una vez el aviso
+  “Monitor activo”.
+- **Mensajes:** HTML de Telegram con tipo, título, empresa, ubicación, fecha, resumen, fuente
+  y enlace. Si un envío falla, ese aviso no se marca como visto y se reintenta en la próxima
+  corrida.
+- **Estado en GitHub:** el workflow commitea `state/seen.json` solo cuando cambió; si no hubo
+  novedades, no genera ruido.
 
 ## Notas y limitaciones
 
-- GitHub Actions puede retrasar las ejecuciones programadas (minutos, a veces más) en horas
-  de alta demanda; no es un cron exacto al segundo.
+- El cron de GitHub Actions es *best-effort*: puede retrasar u omitir corridas en horas de
+  alta demanda. Por eso hay 3 pasadas por hora en minutos fuera de punto; no es un cron exacto
+  al segundo. La deduplicación y el estado evitan alertas repetidas entre pasadas.
 - En repos públicos, GitHub desactiva los workflows programados tras 60 días sin actividad
-  en el repo; si eso pasa, reactívalo desde la pestaña Actions. Los commits de estado
-  cuando hay alertas cuentan como actividad.
+  en el repo; si eso pasa, reactívalo desde la pestaña Actions.
+- Las bolsas de empleo cambian su HTML o limitan peticiones sin aviso; si una fuente deja de
+  funcionar, revisa el log de la corrida y ajústala en `sources.py` sin afectar a las demás.
 - El token de Telegram y la API key de Gemini son secretos: van solo en *Secrets* y en tu
   `.env` local (ignorado por git).
-- Respeta los términos de uso del sitio: el monitor hace 1–2 peticiones por hora
-  (hasta 5 si estuvo mucho tiempo detenido).
+- Respeta los términos de uso de cada sitio: el monitor hace unas pocas decenas de peticiones
+  por pasada y no usa logins ni cookies de cuentas.
 
 ## Autor
 

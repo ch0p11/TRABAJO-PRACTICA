@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-Monitor de oportunidades en la sección Empleabilidad de Chile País Minero.
+Monitor multi-fuente de oportunidades mineras (prácticas, memorias, aprendiz,
+trainee y empleos sin experiencia) → Telegram.
 
-Revisa las últimas publicaciones de la categoría "trabajo-y-capacitacion"
-vía la API pública de WordPress, detecta avisos de:
+Revisa Chile País Minero, ConTuTalento, Conecta CEIM, Portal Minero,
+TrabajaEnMineria (incluye Chiletrabajos y portales de empresas), Computrabajo,
+Laborum, Trabajando.com y LinkedIn. Cada fuente está aislada: si una falla, las
+demás siguen funcionando.
 
-  - Prácticas profesionales / memorias para Ingeniería Civil en Minas
-    (o carreras de ingeniería en minas).
-  - Trabajos como aprendiz / trainee / sin experiencia / programas de
-    graduados en minería.
-
-Y envía una alerta a Telegram solo cuando aparece una publicación nueva.
+Criterios:
+  - Práctica profesional / memoria para Ingeniería Civil en Minas (o carreras
+    de ingeniería en minas / ingeniería vinculada a minería), o programas
+    genéricos de prácticas y memorias en minería.
+  - Aprendiz / trainee / sin experiencia / programa de graduados en minería.
 
 Uso:
   python monitor.py                 # revisión normal
@@ -29,20 +31,29 @@ Variables de entorno (o archivo .env local):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import os
 import re
 import sys
 import time
-import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse, urlunparse
 
 import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+
+# Funciones y registro de fuentes (módulo hermano sources.py).
+from sources import (  # noqa: E402
+    SOURCE_NAMES,
+    SOURCES,
+    SourceError,
+    build_http_session,
+    clean_html,
+    fold,
+)
 
 # --------------------------------------------------------------------------
 # Configuración
@@ -51,24 +62,21 @@ from urllib3.util.retry import Retry
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_STATE_FILE = SCRIPT_DIR / "state" / "seen.json"
 
-CATEGORY_SLUG = os.getenv("CATEGORY_SLUG", "trabajo-y-capacitacion")
-WP_BASE_URL = os.getenv("WP_BASE_URL", "https://chilepaisminero.com").rstrip("/")
-PER_PAGE = 50
-MAX_PAGES = 4  # hasta 200 publicaciones hacia atrás si el monitor estuvo detenido
 FIRST_RUN_ALERT_DAYS = int(os.getenv("FIRST_RUN_ALERT_DAYS", "7"))
-KEEP_SEEN = 1500
-
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
+KEEP_SEEN = 15000
+KEEP_ALERT_FINGERPRINTS = 8000
+STATE_VERSION = 2
 
 
 def load_dotenv(path: Path) -> None:
     """Carga .env local sin sobrescribir variables ya definidas en el entorno."""
     if not path.exists():
         return
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    for raw in lines:
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -79,6 +87,8 @@ def load_dotenv(path: Path) -> None:
             os.environ[key] = value
 
 
+# Solo carga .env cuando se ejecuta como script principal o en local; en tests
+# también es inofensivo (no sobreescribe variables de entorno existentes).
 load_dotenv(SCRIPT_DIR / ".env")
 
 
@@ -88,27 +98,13 @@ def log(msg: str) -> None:
 
 
 # --------------------------------------------------------------------------
-# Texto y reglas de clasificación (deterministas)
+# Reglas de clasificación (deterministas)
 # --------------------------------------------------------------------------
-
-def clean_html(raw: str) -> str:
-    raw = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw or "", flags=re.S | re.I)
-    raw = re.sub(r"<[^>]+>", " ", raw)
-    raw = html.unescape(raw)
-    return re.sub(r"\s+", " ", raw).strip()
-
-
-def fold(text: str) -> str:
-    """minúsculas sin tildes ni diacríticos, para comparar de forma robusta."""
-    norm = unicodedata.normalize("NFKD", text or "")
-    norm = "".join(ch for ch in norm if not unicodedata.combining(ch))
-    return re.sub(r"\s+", " ", norm).lower().strip()
-
 
 # Frases donde "práctica" no significa práctica profesional / pasantía.
 _NOISE_PATTERNS = [
     r"\b(?:mejores|buenas|malas|optimas|adecuadas|seguras|sostenibles|responsables|correctas)\s+practicas\b",
-    r"\bpracticas?\s+(?:de\s+)?(?:gobierno|calidad|seguridad|bos|operacionales|ambientales|sostenibles|eticas|responsables|contables|tributarias|comerciales|de\s+mercado|agricolas|mineras)\b",
+    r"\bpracticas?\s+(?:de\s+)?(?:gobierno|calidad|seguridad|bos|operacional(?:es)?|ambiental(?:es)?|sostenibles|eticas|responsables|contables|tributarias|comerciales|de\s+mercado|agricolas|mineras|auditoria|compliance|transparencia|datos|autocuidado|inclusion|diversidad|excelencia)\b",
     r"\b(?:experiencia|formacion|conocimientos?|aplicacion|ejercicio|actividad(?:es)?|trabajo|entrenamiento|clases?|cursos?|talleres?|charlas?|seminarios?|jornadas?|herramientas?|consejos?|ejemplos?|casos?|soluciones?|aspectos?|guias?|enfoque|componente|parte|destrezas?|habilidades?|capacidades?|competencias?)\s+practic[oa]s?\b",
     r"\b(?:llevar|lleve|pasar|poner en|en|a|desde)\s+la\s+practica\b",
     r"\bpractic[oa]s?\s+(?:docentes?|pedagogic[oa]s?|profesional\s+docente)\b",
@@ -116,6 +112,11 @@ _NOISE_PATTERNS = [
     r"\bteorico[- ]practic[oa]s?\b",
     r"\bformacion\s+teorica\s+(?:y|o)\s+practica\b",
     r"\b(?:con|de)\s+practica\s+(?:en|para)\b",  # "práctica en terreno" genérica
+    r"\bpracticas?\s+(?:de\s+)?(?:gestion|innovacion)\b",
+    # Cargos que coordinan prácticas (no son una práctica en sí).
+    r"\b(?:jefes?|coordinador(?:a|es)?|supervisor(?:a|es)?|encargad[oa]s?|gerentes?|director(?:a|es)?|subgerentes?|analistas?|especialistas?|responsables?)\s+(?:de\s+|en\s+)?(?:practicas?|memorias?)\b",
+    r"\bcon\s+[oy]\s+sin\s+experiencia(?:\s+(?:previa|laboral|en\s+mineria))?\b",
+    r"\b(?:good|best)\s+practices?\b",
 ]
 _NOISE_RE = re.compile("|".join(_NOISE_PATTERNS))
 
@@ -124,18 +125,48 @@ def strip_practice_noise(folded: str) -> str:
     return _NOISE_RE.sub(" ", folded)
 
 
+_GENDER_PAREN_RE = re.compile(r"\((?:a|o|e|as|os|es|or|ora)\)")
+_GENDER_SLASH_RE = re.compile(r"\b([a-z]+?)/(?:a|o|e|as|os|es)\b")
+
+
+def simplify_gender(folded: str) -> str:
+    """Quita marcas de género como '(a)' o '/a' antes de aplicar las regex."""
+    s = _GENDER_PAREN_RE.sub("", folded)
+    s = _GENDER_SLASH_RE.sub(lambda m: m.group(1), s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 PRACTICE_STRONG_RE = re.compile(
     r"(?:"
-    r"practicas?\s+(?:profesionales?|pagadas?|tecnicas?|de\s+verano|de\s+invierno|y\s+memorias?|20\d\d)"
-    r"|(?:programa|convocatoria|proceso|convocatorias)\s+(?:de|a)\s+practicas?"
+    r"practicas?\s+(?:profesional(?:es)?|pagadas?|tecnicas?|de\s+verano|de\s+invierno|y\s+memorias?|20\d\d)"
+    r"|(?:programa|convocatoria|convocatorias|proceso)\s+(?:de|a)\s+practicas?"
     r"|practicantes?"
     r"|memoristas?"
     r"|memorias?\s+de\s+titulo"
+    r"|memorias?\s+(?:de\s+)?(?:ingenier[oa]s?|ingenieria)"
     r"|memorias?\s+(?:y\s+practicas?|20\d\d)"
     r"|practicas?\s+para\s+estudiantes?"
     r")"
 )
-PRACTICE_GENERIC_RE = re.compile(r"\bpractic|\bmemorist|\bmemorias?\s+de\s+titulo")
+PRACTICE_GENERIC_RE = re.compile(
+    r"\bpractic(?:a|as|ante|antes)\b|\bmemorist|\bmemorias?\s+de\s+titulo"
+)
+# En avisos de bolsas de trabajo, "Memorias ..." o "Internship" en el título basta.
+LISTING_TITLE_PRACTICE_RE = re.compile(r"\bmemorias?\b|\bintern(?:ship)?s?\b")
+PRACTICE_PROGRAM_RE = re.compile(
+    r"(?:"
+    r"practicas?\s+(?:y\s+memorias?|profesional(?:es)?|pagadas?|de\s+verano|de\s+invierno)\b"
+    r"|memorias?\s+(?:y\s+practicas?|profesional(?:es)?)\b"
+    r"|programa\s+de\s+(?:practicas?|memorias?)(?:\s+(?:profesional(?:es)?|y\s+memorias?))?"
+    r"|(?:convocatoria|proceso)\s+(?:de|a)\s+(?:practicas?|memorias?)"
+    r"|practicas?\s+20\d\d\b"
+    r"|memorias?\s+20\d\d\b"
+    r"|memorias?\s+de\s+titulo"
+    r"|memorias?\s+(?:de\s+)?(?:ingenier[oa]s?|ingenieria)"
+    r"|estudiantes?\s+de\s+ingenieria\b"
+    r"|ingenieria\s+de\s+cualquier\s+(?:especialidad|carrera)"
+    r")"
+)
 
 ENTRY_RE = re.compile(
     r"\b(?:"
@@ -148,15 +179,29 @@ ENTRY_RE = re.compile(
     r"|sin\s+experiencia(?:\s+(?:previa|laboral|en\s+mineria))?"
     r"|no\s+requiere\s+experiencia"
     r"|no\s+se\s+(?:necesita|requiere)\s+experiencia"
-    r"|experiencia\s+no\s+(?:es\s+)?(?:requerida|excluyente)"
+    r"|experiencia\s+no\s+(?:es\s+)?requerida"
     r"|primer\s+empleo"
     r"|recien\s+(?:egresad|titulad)\w*"
     r"|entry[ -]?level"
-    r"|egresados?\s+de\s+ingenieria|titulados?\s+de\s+ingenieria"
-    r"|programa\s+de\s+formacion(?:\s+de\s+aprendices)?"
-    r"|formacion\s+de\s+aprendices"
+    r"|new\s+graduate"
+    r"|graduate\s+(?:program(?:me)?|trainee)"
+    r"|graduate\s+(?:[a-z]+\s+){0,2}(?:engineer|scientist)"
     r")\b"
 )
+# Programas de entrada explícitos: permiten aceptar trainee/aprendiz incluso si
+# el aviso está orientado a otra carrera técnica (ej.: trainee mantención).
+ENTRY_PROGRAM_STRONG_RE = re.compile(
+    r"\b(?:"
+    r"trainee|trainees|aprendiz|aprendices|aprendizaje\s+profesional"
+    r"|programa\s+de\s+(?:graduados?|jovenes\s+profesionales|trainees?|aprendices?)"
+    r"|graduate\s+(?:program(?:me)?|trainee|scheme)"
+    r"|new\s+graduate\s+program"
+    r"|graduate"
+    r")\b"
+)
+# Señales de entrada que solo se aceptan en el título de avisos de bolsas de trabajo.
+LISTING_TITLE_ENTRY_RE = re.compile(r"\bjunior\b|\bgraduate\b|\bintern(?:ship)?s?\b")
+
 
 MINING_CAREER_RE = re.compile(
     r"(?:"
@@ -165,6 +210,7 @@ MINING_CAREER_RE = re.compile(
     r"|ingenieria\s+civil\s+(?:en|de)\s+(?:[a-z/]+\s*(?:,\s*|y\s+|o\s+|e\s+)){0,6}minas\b"
     r"|mencion\s+(?:en\s+)?minas"
     r"|ejecucion\s+en\s+minas"
+    r"|mining\s+engineer(?:ing)?"
     r")"
 )
 
@@ -175,18 +221,67 @@ GENERIC_MINING_CAREERS_RE = re.compile(
 )
 
 MINING_CONTEXT_RE = re.compile(
-    r"\b(?:mineria|miner[oa]s?|mineral(?:es)?|faenas?|cobre|litio|oro|plata|hierro|yodo|salitre|"
-    r"relaves?|rajo|lixiviacion|fundicion|metalurg\w*|sernageomin|enami|codelco|collahuasi|"
-    r"escondida|pelambres|centinela|zaldivar|antucoya|teck|kinross|anglo\s*american|lundin|"
-    r"sqm|albemarle|capstone|gold\s*fields|cmp|komatsu|ausenco|glencore|altonorte|bhp|amsa|"
-    r"quebrada\s+blanca|mantoverde|caserones|candelaria|salares\s+norte|sierra\s+gorda)\b"
+    r"\b(?:mineria|miner[oa]s?|minas?|mining|mine|mineral(?:es|s)?|"
+    r"faenas?\s+(?:mineras?|de\s+mineria)|cobre|litio|oro|plata|hierro|yodo|salitre|"
+    r"relaves?|tailings|rajo|open\s*pit|lixiviacion|leaching|fundicion|smelter|metalurg\w*|"
+    r"sernageomin|enami|codelco|collahuasi|escondida|pelambres|centinela|zaldivar|antucoya|teck|"
+    r"kinross|anglo\s*american|lundin|sqm|albemarle|capstone|gold\s*fields|cmp|komatsu|ausenco|"
+    r"glencore|altonorte|bhp|amsa|quebrada\s+blanca|mantoverde|caserones|candelaria|salares\s+norte|"
+    r"sierra\s+gorda|pucobre|ecometales|orica|enaex|weir|metso|sandvik|epiroc|ferrostaal|"
+    r"micromine|maptek|hexagon|dyno\s*nobel|maxam|minera\s+cruz|lomas\s+bayas|el\s+abra|"
+    r"chuquicamata|radomiro\s+tomic|el\s+teniente|spence|cerro\s+colorado|andes\s+iron|dominga|"
+    r"finning|cantera)\b"
 )
+
+# Carreras/áreas que NO corresponden al perfil objetivo (señal explícita en el título).
+# Si el título además menciona "minas"/"mining engineer", se prioriza la carrera minera.
+NON_MINING_CAREER_RE = re.compile(
+    r"\b(?:"
+    r"recursos\s+humanos|reclutamiento|seleccion|compensaciones|gestion\s+de\s+personas|"
+    r"human\s+resources|\bhr\b|rrhh|contab\w*|auditor\w*|finanz\w*|administra\w*|"
+    r"marketing|publicidad|comercial(?:es)?|ventas?|vendedor\w*|"
+    r"juridic\w*|legal|abogad\w*|psicolog\w*|prevencion\w*|"
+    r"sostenibilidad|medio\s+ambiente|ambiental\w*|"
+    r"informatic\w*|computacion|soporte\s+ti|tecnologias?\s+de\s+la\s+informacion|ciencia\s+de\s+datos|"
+    r"diseno\s+grafico|secretari\w*|recepcion\w*|call\s+center|atencion\s+al\s+cliente|"
+    r"comunicaciones|periodismo|gastronom\w*|nutricion\w*|veterinari\w*|enfermer\w*|kinesiolog\w*|"
+    r"educacion|docencia|geolog\w*|arquitectur\w*|obras\s+civiles|construccion\w*|hormigon|concreto|"
+    r"impermeabiliz\w*|albanil\w*|gasfiter\w*|carpinter\w*|logistic\w*|adquisiciones|compras?|abastecimiento|bodeg\w*|"
+    r"dibujante|delineante|dibujo\s+tecnico|cadista|desarrollador|software|full[ -]?stack|frontend|backend|devops|ciberseguridad|"
+    r"accounting|finance|sales|communications|geology|logistics|"
+    r"procurement|administration|environmental|safety"
+    r")\b"
+)
+
+# Otras carreras/áreas de estudio explícitas: si un aviso de práctica solo dice
+# "estudiante de ingeniería" pero especifica una carrera ajena, no aplica.
+NON_MINING_STUDY_RE = re.compile(
+    r"\b(?:"
+    r"ingenier(?:ia|o|a)\s+(?:(?:civil|comercial|industrial|de\s+ejecucion)\s+)?(?:en\s+|de\s+)?"
+    r"(?:mecanic[oa]|electric[oa]|electronic[oa]|industrial|comercial|quimic[oa]|informatic[oa]|"
+    r"geologic[oa]|geologia|ambiental|biomedic[oa]|estructural|transporte|civil\s+estructural|"
+    r"automatizacion|instrumentacion|telecomunicaciones|mecatronica|electromecanica|"
+    r"obras\s+civiles|construccion)"
+    r"|tecnic[oa]\s+en\s+(?:prevencion|mecanic[oa]|electric[oa]|electronic[oa]|administracion|"
+    r"contabilidad|logistica|enfermeria|construccion|obras\s+civiles|dibujo|delineacion)"
+    r"|area\s+de\s+(?:logistica|abastecimiento|adquisiciones)|logistica\s+y\s+abastecimiento"
+    r"|prevencion\s+de\s+riesgos|prevencionista"
+    r"|liceo|ensenanza\s+media|educacion\s+media|(?:tercero|cuarto)\s+medio"
+    r")\b"
+)
+
+SENIORITY_RE = re.compile(
+    r"\b(?:senior|sr\.?|jefe|jefa|gerente|supervisor(?:a)?|especialista|lead|lider|"
+    r"principal|coordinador(?:a)?|head|manager|superintendent)\b"
+)
+# En el título: "Junior / Senior" o "Senior" no son oportunidades de entrada.
+_TITLE_SENIOR_RE = re.compile(r"\b(?:senior|ssr|sr)\b")
 
 OPENING_RE = re.compile(
     r"\b(?:abre|abren|abrio|abrieron|abierta|abiertas|abierto|abiertos|busca|buscan|buscando|"
-    r"busquedas?|postula\w*|convocatori\w*|convocan|convocan|recluta\w*|lanza\w*|activa\w*|"
+    r"busquedas?|postula\w*|convocatori\w*|convocan|recluta\w*|lanza\w*|activa\w*|"
     r"ofrece\w*|vacantes?|cupos?|plazo|cierre|cierran|inscripcion|inscripciones|disponibles?|"
-    r"hasta\s+el|recibe\s+postulaciones)\b"
+    r"hasta\s+el|recibe\s+postulaciones|buscamos)\b"
 )
 
 NEWS_ONLY_RE = re.compile(
@@ -198,32 +293,75 @@ NEWS_ONLY_RE = re.compile(
 NOISE_NOTICE = "nota informativa (no es convocatoria abierta)"
 
 
-def _snippet(text: str, match: re.Match, radius: int = 110) -> str:
-    start = max(0, match.start() - radius)
-    end = min(len(text), match.end() + radius)
-    return text[start:end].strip()
-
-
 def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
-    """Clasificación sin LLM. Devuelve dict con relevante, tipo, resumen, motivo."""
-    title = post["title"]
-    excerpt = post["excerpt"]
-    text = post["text"]
-    f_text = fold(text)
-    f_head = fold(title + " . " + excerpt)
-    f_title = fold(title)
+    """Clasificación sin LLM. Devuelve dict con relevante, tipo, resumen, motivo.
+
+    Para avisos de bolsas de trabajo (``is_listing=True``) se asume que son una
+    convocatoria abierta (no se exige verbo de apertura ni se descartan como
+    "nota informativa"). Para publicaciones de Chile País Minero se mantiene la
+    exigencia de apertura en título/extracto.
+    """
+    title = str(post.get("title") or "")
+    excerpt = str(post.get("excerpt") or "")
+    meta = str(post.get("meta") or "")
+    company = str(post.get("company") or "")
+    text = str(post.get("text") or " ".join([title, excerpt, str(post.get("content") or ""), meta]))
+    is_listing = bool(post.get("is_listing", False))
+
+    f_text = simplify_gender(fold(text))
+    f_head = simplify_gender(fold(" . ".join(part for part in (title, excerpt, meta) if part)))
+    f_title = simplify_gender(fold(title))
+    f_title_company = f"{f_title} . {simplify_gender(fold(company))}"
 
     clean_text = strip_practice_noise(f_text)
     clean_head = strip_practice_noise(f_head)
     clean_title = strip_practice_noise(f_title)
 
+    title_senior = bool(_TITLE_SENIOR_RE.search(clean_title))
+
     head_practice = bool(PRACTICE_GENERIC_RE.search(clean_head))
+    if not head_practice and is_listing and LISTING_TITLE_PRACTICE_RE.search(clean_title):
+        # "Memoria de Ingeniero" / "Memorias 2027" en el título de un aviso.
+        head_practice = True
     text_practice = bool(PRACTICE_STRONG_RE.search(clean_text))
+    if title_senior and not head_practice:
+        # Un cargo "Senior" no se vuelve práctica porque el cuerpo mencione
+        # "prácticas" en otro contexto.
+        text_practice = False
     practice_signal = head_practice or text_practice
-    entry_signal = bool(ENTRY_RE.search(clean_head))
+
+    strong_entry = bool(ENTRY_PROGRAM_STRONG_RE.search(clean_head))
+    entry_head = bool(ENTRY_RE.search(clean_head))
+    title_entry = bool(is_listing and LISTING_TITLE_ENTRY_RE.search(clean_title))
+    # "Ingeniero de Minas Junior" solo cuenta si el título/empresa es minero.
+    title_entry_ok = title_entry and bool(
+        MINING_CONTEXT_RE.search(f_title_company) or MINING_CAREER_RE.search(f_title)
+    )
+    entry_signal = entry_head or title_entry_ok
     career = bool(MINING_CAREER_RE.search(f_text))
     generic_careers = bool(GENERIC_MINING_CAREERS_RE.search(f_text))
     mining_context = bool(MINING_CONTEXT_RE.search(f_text))
+    mining_title_company = bool(
+        MINING_CONTEXT_RE.search(f_title_company) or MINING_CAREER_RE.search(f_title)
+    )
+    if title_senior and not strong_entry:
+        # "Junior / Senior", "Senior ...": no es oportunidad de entrada.
+        entry_signal = False
+    elif entry_signal and not (strong_entry or title_entry_ok or career):
+        # Señales débiles ("sin experiencia", "recién titulado", etc.): exigir
+        # vínculo minero en título/empresa o mención a carrera minera.
+        if not (mining_title_company or career or generic_careers):
+            entry_signal = False
+
+    practice_program = bool(PRACTICE_PROGRAM_RE.search(clean_head)) or bool(
+        PRACTICE_PROGRAM_RE.search(clean_title)
+    )
+    non_mining_role = bool(NON_MINING_CAREER_RE.search(f_title)) and not bool(
+        MINING_CAREER_RE.search(f_title)
+    )
+    other_study = bool(NON_MINING_STUDY_RE.search(clean_head)) or bool(
+        NON_MINING_STUDY_RE.search(simplify_gender(fold(company)))
+    )
 
     out = {
         "relevante": False,
@@ -237,6 +375,9 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
             "career": career,
             "generic_careers": generic_careers,
             "mining": mining_context,
+            "practice_program": practice_program,
+            "non_mining_role": non_mining_role,
+            "listing": is_listing,
         },
     }
 
@@ -246,19 +387,29 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
     if not mining_context:
         out["motivo"] = "sin contexto minero"
         return out
+    if non_mining_role:
+        out["motivo"] = "carrera/área ajena al perfil minero"
+        return out
     out["prefilter"] = True
 
-    news_only = bool(NEWS_ONLY_RE.search(clean_title)) and not bool(OPENING_RE.search(clean_title))
-    if news_only:
-        out["motivo"] = NOISE_NOTICE
-        return out
+    if not is_listing:
+        news_only = bool(NEWS_ONLY_RE.search(clean_title)) and not bool(
+            OPENING_RE.search(clean_title)
+        )
+        if news_only:
+            out["motivo"] = NOISE_NOTICE
+            return out
+        opening = bool(OPENING_RE.search(clean_head))
+    else:
+        opening = True
 
-    # La convocatoria debe anunciarse en el título o extracto (no solo en el cuerpo,
-    # donde "buscar" o "práctica" suelen aparecer en artículos y notas informativas).
-    opening = bool(OPENING_RE.search(clean_head))
-
-    if practice_signal and (career or generic_careers) and opening:
-        out.update(relevante=True, tipo="practica", motivo="práctica/memoria + carrera de minas")
+    practice_career_ok = (
+        career
+        or generic_careers
+        or (practice_program and mining_context and not other_study)
+    )
+    if practice_signal and practice_career_ok and opening:
+        out.update(relevante=True, tipo="practica", motivo="práctica/memoria + perfil minero")
         return out
     if entry_signal and mining_context and opening:
         out.update(relevante=True, tipo="aprendiz", motivo="aprendiz/trainee/sin experiencia en minería")
@@ -266,7 +417,7 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
 
     if not opening:
         out["motivo"] = "parece noticia o artículo sin convocatoria abierta"
-    elif practice_signal and not (career or generic_careers):
+    elif practice_signal and not practice_career_ok:
         out["motivo"] = "práctica/memoria sin mención a ingeniería en minas"
     else:
         out["motivo"] = "no cumple criterios"
@@ -278,14 +429,15 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
 # --------------------------------------------------------------------------
 
 GEMINI_PROMPT = """Eres un filtro para un estudiante/egresado de Ingeniería Civil en Minas en Chile.
-Recibirás una publicación de la sección Empleabilidad de Chile País Minero (sitio de noticias mineras).
+Recibirás una publicación de empleabilidad de Chile País Minero o un aviso de una bolsa de trabajo/portal de empleo (minería y empresas proveedoras).
 
 Decide si es una OPORTUNIDAD ABIERTA relevante para ese perfil, de uno de estos tipos:
 
 1. "practica": convocatoria de práctica profesional, práctica, práctica pagada, práctica de verano/invierno,
    memoria de título, practicantes o memoristas, dirigida a estudiantes de ingeniería civil en minas
    (o carreras de ingeniería en minas / ingeniería civil con mención minas, o carreras de ingeniería
-   claramente vinculadas a la minería en una empresa minera).
+   claramente vinculadas a la minería en una empresa minera). También cuentan los programas genéricos de
+   "prácticas y memorias" de empresas mineras.
 2. "aprendiz": convocatoria de trabajo como aprendiz, programa de aprendices, trainee, programa de graduados,
    jóvenes profesionales o puesto inicial "sin experiencia" en una empresa minera o proveedora minera.
    Aquí SÍ cuentan aunque no pidan ingeniería (ej.: aprendiz operador, trainee mantención, aprendiz de planta).
@@ -296,8 +448,9 @@ Marca relevante=false si:
   en vez de una convocatoria/postulación abierta.
 - Es una guía, artículo de opinión, ranking, resumen de noticias sin convocatoria vigente propia,
   o una oferta para profesionales con experiencia.
-- Es una práctica en carreras ajenas a minería/ingeniería (marketing, comunicaciones, logística,
-  recursos humanos, prevención de riesgos, etc.) sin relación con ingeniería en minas.
+- Es una práctica o puesto en carreras/áreas ajenas a minería/ingeniería (marketing, comunicaciones,
+  logística, recursos humanos, contabilidad, prevención de riesgos, geología, etc.) sin relación con
+  ingeniería en minas o con un programa de aprendices/trainee operativo en minería.
 - Es un puesto de supervisión/jefatura (ej.: "supervisor de prácticas operacionales"), no una práctica.
 - No hay información suficiente de que sea una oportunidad abierta y atingente.
 
@@ -340,9 +493,12 @@ def gemini_decision(post: Dict[str, Any], api_key: str, model: str) -> Optional[
         client = genai.Client(api_key=api_key)
         body = post["text"][:8000]
         user_msg = (
+            f"Fuente: {post.get('source_name', '')}\n"
+            f"Empresa: {post.get('company', '')}\n"
+            f"Ubicación: {post.get('location', '')}\n"
             f"Título: {post['title']}\n"
-            f"Fecha de publicación: {post['date_local']}\n"
-            f"Enlace: {post['link']}\n"
+            f"Fecha de publicación: {post.get('date_local', '')}\n"
+            f"Enlace: {post.get('link', '')}\n"
             f"Texto: {body}"
         )
         resp = client.models.generate_content(
@@ -374,127 +530,17 @@ def gemini_decision(post: Dict[str, Any], api_key: str, model: str) -> Optional[
 
 
 # --------------------------------------------------------------------------
-# HTTP: WordPress
+# Fechas
 # --------------------------------------------------------------------------
-
-def build_session() -> requests.Session:
-    sess = requests.Session()
-    retry = Retry(
-        total=3,
-        connect=3,
-        read=3,
-        status=3,
-        backoff_factor=1.0,
-        status_forcelist=(429, 500, 502, 503, 504),
-        allowed_methods=frozenset(["GET"]),
-        respect_retry_after_header=True,
-    )
-    adapter = HTTPAdapter(max_retries=retry)
-    sess.mount("https://", adapter)
-    sess.mount("http://", adapter)
-    sess.headers.update(
-        {
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "es-CL,es;q=0.9,en;q=0.8",
-            "User-Agent": USER_AGENT,
-        }
-    )
-    return sess
-
-
-class WPError(RuntimeError):
-    pass
-
-
-def wp_get(sess: requests.Session, path: str, params: Dict[str, Any]) -> requests.Response:
-    url = f"{WP_BASE_URL}{path}"
-    try:
-        resp = sess.get(url, params=params, timeout=30)
-    except requests.RequestException as exc:
-        raise WPError(f"Error de red en {url}: {exc}") from exc
-    if resp.status_code >= 400:
-        raise WPError(f"HTTP {resp.status_code} en {url}: {resp.text[:200]}")
-    return resp
-
-
-def get_category_id(sess: requests.Session, slug: str) -> int:
-    resp = wp_get(
-        sess,
-        "/wp-json/wp/v2/categories",
-        {"slug": slug, "_fields": "id,slug,name,count"},
-    )
-    data = resp.json()
-    if not data:
-        raise WPError(f"No existe la categoría '{slug}'")
-    return int(data[0]["id"])
-
-
-def fetch_recent_posts(
-    sess: requests.Session, category_id: int, seen_ids: set[int], max_pages: int = MAX_PAGES
-) -> Tuple[List[Dict[str, Any]], bool]:
-    """Devuelve publicaciones nuevas (más recientes primero) hasta encontrar una ya vista.
-
-    También devuelve reached_end=True si se agotó la lista antes de encontrar una vista.
-    """
-    unseen: List[Dict[str, Any]] = []
-    reached_end = True
-    fields = "id,date,date_gmt,link,title,excerpt,categories,content"
-    for page in range(1, max_pages + 1):
-        resp = wp_get(
-            sess,
-            "/wp-json/wp/v2/posts",
-            {
-                "categories": category_id,
-                "per_page": PER_PAGE,
-                "page": page,
-                "orderby": "date",
-                "order": "desc",
-                "_fields": fields,
-            },
-        )
-        batch = resp.json()
-        if not isinstance(batch, list) or not batch:
-            break
-        found_seen = False
-        for raw in batch:
-            pid = int(raw.get("id"))
-            if pid in seen_ids:
-                found_seen = True
-                break
-            unseen.append(raw)
-        if found_seen:
-            reached_end = False
-            break
-        if len(batch) < PER_PAGE:
-            break
-    return unseen, reached_end
-
-
-def normalize_post(raw: Dict[str, Any]) -> Dict[str, Any]:
-    title = clean_html(raw.get("title", {}).get("rendered", ""))
-    excerpt = clean_html(raw.get("excerpt", {}).get("rendered", ""))
-    content = clean_html(raw.get("content", {}).get("rendered", ""))
-    text = " ".join([title, excerpt, content]).strip()
-    date_gmt = (raw.get("date_gmt") or raw.get("date") or "").strip()
-    date_local = (raw.get("date") or date_gmt).strip()
-    return {
-        "id": int(raw.get("id")),
-        "title": title,
-        "excerpt": excerpt,
-        "content": content,
-        "text": text,
-        "date_local": date_local,
-        "date_gmt": date_gmt,
-        "link": raw.get("link", ""),
-        "categories": raw.get("categories") or [],
-    }
-
 
 def parse_gmt(value: str) -> Optional[datetime]:
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
     except ValueError:
         return None
 
@@ -545,7 +591,12 @@ def tg_call(token: str, method: str, payload: Dict[str, Any], timeout: int = 25)
 def detect_chat_id(token: str) -> Optional[Dict[str, Any]]:
     """Busca el último chat que le escribió al bot (getUpdates)."""
     try:
-        data = tg_call(token, "getUpdates", {"timeout": 0, "allowed_updates": ["message", "edited_message", "channel_post"]}, timeout=20)
+        data = tg_call(
+            token,
+            "getUpdates",
+            {"timeout": 0, "allowed_updates": ["message", "edited_message", "channel_post"]},
+            timeout=20,
+        )
     except TelegramError as exc:
         log(f"No se pudo consultar getUpdates: {exc}")
         return None
@@ -563,23 +614,43 @@ def detect_chat_id(token: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _display_date(date_local: Any) -> str:
+    fecha = str(date_local or "").strip().replace("T", " ")[:16].strip()
+    if len(fecha) == 16 and fecha.endswith(" 00:00"):
+        fecha = fecha[:10]
+    return fecha
+
+
 def format_alert(post: Dict[str, Any], decision: Dict[str, Any]) -> str:
     tipo = decision.get("tipo", "practica")
     etiqueta = TYPE_LABEL.get(tipo, "Oportunidad")
-    resumen = (decision.get("resumen") or post.get("excerpt") or "").strip()
+    resumen = (decision.get("resumen") or post.get("excerpt") or post.get("content") or "").strip()
     if len(resumen) > 500:
         resumen = resumen[:497].rstrip() + "…"
-    fecha = post.get("date_local", "")[:16].replace("T", " ")
+    fecha = _display_date(post.get("date_local", ""))
+    fuente = str(post.get("source_name") or SOURCE_NAMES.get(str(post.get("source_id") or ""), ""))
+    origin = str(post.get("origin") or "").strip()
+    if origin and fold(origin) not in fold(fuente):
+        fuente = f"{fuente} · {origin}" if fuente else origin
     lines = [
-        "🚨 <b>Nueva oportunidad en Empleabilidad</b>",
-        f"{etiqueta}",
+        "🚨 <b>Nueva oportunidad detectada</b>",
+        etiqueta,
         "",
-        f"📌 <b>{html.escape(post['title'])}</b>",
-        f"🗓️ {html.escape(fecha)} hrs",
+        f"📌 <b>{html.escape(str(post.get('title') or ''))}</b>",
     ]
+    company = str(post.get("company") or "").strip()
+    location = str(post.get("location") or "").strip()
+    if company:
+        lines.append(f"🏢 {html.escape(company)}")
+    if location:
+        lines.append(f"📍 {html.escape(location)}")
+    if fecha:
+        lines.append(f"🗓️ {html.escape(fecha)} hrs")
     if resumen:
         lines.append(f"📝 {html.escape(resumen)}")
-    lines.append(f"🔗 {html.escape(post['link'])}")
+    if fuente:
+        lines.append(f"🏷️ Fuente: {html.escape(fuente)}")
+    lines.append(f"🔗 {html.escape(str(post.get('link') or ''))}")
     return "\n".join(lines)
 
 
@@ -600,35 +671,160 @@ def send_telegram_message(token: str, chat_id: str, text: str) -> None:
 # Estado
 # --------------------------------------------------------------------------
 
+def empty_state() -> Dict[str, Any]:
+    return {
+        "version": STATE_VERSION,
+        "seen": {},
+        "initialized_sources": [],
+        "alert_fingerprints": {},
+        "startup_notified": False,
+    }
+
+
+def state_key(source_id: str, item_id: Any) -> str:
+    return f"{source_id}:{item_id}"
+
+
 def load_state(path: Path) -> Tuple[Dict[str, Any], bool]:
-    """Devuelve (estado, existía)."""
+    """Devuelve (estado, existía). Migra el formato v1 (IDs numéricos de CMP) a v2."""
     if not path.exists():
-        return {"version": 1, "seen": {}, "startup_notified": False}, False
+        return empty_state(), False
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        # utf-8-sig: tolera el BOM que agregan algunos editores/Windows.
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict):
             raise ValueError("estado inválido")
-        data.setdefault("seen", {})
-        if not isinstance(data["seen"], dict):
-            data["seen"] = {}
-        data.setdefault("startup_notified", True)
-        return data, True
     except Exception as exc:
         log(f"Estado ilegible en {path} ({exc}); se reinicia")
-        return {"version": 1, "seen": {}, "startup_notified": False}, False
+        return empty_state(), False
+
+    migrated = False
+    raw_seen = data.get("seen")
+    if not isinstance(raw_seen, dict):
+        raw_seen = {}
+    new_seen: Dict[str, str] = {}
+    for k, v in raw_seen.items():
+        ks = str(k)
+        if ks.isdigit():
+            # Estado v1: las claves numéricas eran publicaciones de Chile País Minero.
+            new_seen[state_key("chilepaisminero", ks)] = str(v or "")
+            migrated = True
+        else:
+            new_seen[ks] = str(v or "")
+    if data.get("version") != STATE_VERSION:
+        migrated = True
+    data["version"] = STATE_VERSION
+    data["seen"] = new_seen
+
+    init = data.get("initialized_sources")
+    if not isinstance(init, list):
+        init = []
+        migrated = True
+    init_set = {str(x) for x in init if str(x) in SOURCE_NAMES}
+    # Si hay claves vistas de una fuente conocida, se considera inicializada.
+    for k in new_seen:
+        sid = k.split(":", 1)[0]
+        if sid in SOURCE_NAMES and sid not in init_set:
+            init_set.add(sid)
+            migrated = True
+    if any(k.startswith("chilepaisminero:") for k in new_seen) and "chilepaisminero" not in init_set:
+        init_set.add("chilepaisminero")
+        migrated = True
+    data["initialized_sources"] = sorted(init_set)
+
+    fps = data.get("alert_fingerprints")
+    if not isinstance(fps, dict):
+        data["alert_fingerprints"] = {}
+        if raw_seen:
+            migrated = True
+    data["startup_notified"] = bool(data.get("startup_notified", False))
+    data["_migrated"] = migrated
+    return data, True
 
 
 def save_state(path: Path, state: Dict[str, Any]) -> None:
-    # podar los más antiguos
+    state.pop("_migrated", None)
+    state["version"] = STATE_VERSION
     seen: Dict[str, str] = state.get("seen", {})
     if len(seen) > KEEP_SEEN:
         ordered = sorted(seen.items(), key=lambda kv: kv[1] or "", reverse=True)[:KEEP_SEEN]
         state["seen"] = dict(ordered)
+    fps: Dict[str, str] = state.get("alert_fingerprints", {})
+    if len(fps) > KEEP_ALERT_FINGERPRINTS:
+        ordered_fps = sorted(fps.items(), key=lambda kv: kv[1] or "", reverse=True)[
+            :KEEP_ALERT_FINGERPRINTS
+        ]
+        state["alert_fingerprints"] = dict(ordered_fps)
+    state["initialized_sources"] = sorted(set(state.get("initialized_sources") or []))
     state["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.write_text(
+        json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     tmp.replace(path)
+
+
+# --------------------------------------------------------------------------
+# Deduplicación entre fuentes
+# --------------------------------------------------------------------------
+
+_GENERIC_COMPANIES = {
+    "confidencial",
+    "empresa confidencial",
+    "empresa confidencial",
+    "importante empresa",
+    "empresa lider",
+    "reconocida empresa",
+    "prestigiosa empresa",
+}
+
+
+def canonical_url(url: Any) -> str:
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    try:
+        p = urlparse(raw)
+        if p.scheme not in ("http", "https") or not p.netloc:
+            return ""
+        netloc = p.netloc.lower()
+        if netloc.startswith("www."):
+            netloc = netloc[4:]
+        path = p.path.rstrip("/") or "/"
+        return urlunparse((p.scheme.lower(), netloc, path, "", "", ""))
+    except Exception:
+        return ""
+
+
+def _first_location_token(location: Any) -> str:
+    folded = fold(location)
+    if not folded:
+        return ""
+    return re.split(r"[,/|]", folded, maxsplit=1)[0].strip()
+
+
+def alert_fingerprint_keys(item: Dict[str, Any]) -> List[str]:
+    """Claves para no alertar dos veces el mismo aviso desde fuentes distintas."""
+    keys: List[str] = []
+    url = canonical_url(item.get("link"))
+    if url:
+        keys.append("u:" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:20])
+    title = fold(item.get("title"))
+    company = fold(item.get("company"))
+    location = _first_location_token(item.get("location"))
+    if title and company:
+        # "Finning – Memorias 2027 Chile" y "Memorias 2027 Chile" son el mismo aviso.
+        comp_re = re.escape(company)
+        title = re.sub(
+            rf"^(?:{comp_re})\s*[-–—|:]\s*|\s*[-–—|:]\s*(?:{comp_re})$",
+            "",
+            title,
+        ).strip()
+    if title and company and len(title) >= 8 and company not in _GENERIC_COMPANIES:
+        raw = "|".join([title, company, location])
+        keys.append("t:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20])
+    return keys
 
 
 # --------------------------------------------------------------------------
@@ -653,7 +849,10 @@ def process(args: argparse.Namespace) -> int:
             info = detect_chat_id(token)
             if info:
                 print(f"TELEGRAM_CHAT_ID={info['id']}")
-                print(f"Chat: {info['name']} ({info['type']}) {('@' + info['username']) if info['username'] else ''}")
+                print(
+                    f"Chat: {info['name']} ({info['type']}) "
+                    f"{('@' + info['username']) if info['username'] else ''}"
+                )
                 return 0
             if time.time() >= deadline:
                 log("No llegó ningún mensaje al bot. Escríbele primero y vuelve a intentar.")
@@ -675,9 +874,9 @@ def process(args: argparse.Namespace) -> int:
             return 1
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         ok_text = (
-            "✅ <b>Prueba del monitor Chile País Minero</b>\n\n"
-            "Si recibes este mensaje, las alertas de prácticas y trabajos de aprendiz "
-            "llegarán a este chat.\n"
+            "✅ <b>Prueba del monitor de oportunidades mineras</b>\n\n"
+            "Si recibes este mensaje, las alertas de prácticas, memorias, aprendizajes y "
+            "empleos sin experiencia en minería llegarán a este chat.\n"
             f"🕒 {now}"
         )
         try:
@@ -691,113 +890,193 @@ def process(args: argparse.Namespace) -> int:
     # --- revisión normal --------------------------------------------------
     dry_run = bool(args.dry_run)
     state, existed = load_state(state_path)
+    migrated = bool(state.pop("_migrated", False))
     seen: Dict[str, str] = state["seen"]
-    seen_ids = {int(k) for k in seen.keys() if str(k).isdigit()}
-    first_run = not existed or not seen_ids
+    initialized: Set[str] = set(state.get("initialized_sources") or [])
+    alert_fps: Dict[str, str] = state.setdefault("alert_fingerprints", {})
+
+    global_first_run = len(seen) == 0
+    first_run = global_first_run
+    cutoff = datetime.now(timezone.utc) - timedelta(days=FIRST_RUN_ALERT_DAYS)
+
+    # IDs ya vistos por fuente (las claves son "fuente:id").
+    known_by_source: Dict[str, Set[str]] = {sid: set() for sid in SOURCE_NAMES}
+    for key in seen:
+        if ":" in key:
+            sid, iid = key.split(":", 1)
+            if sid in known_by_source:
+                known_by_source[sid].add(iid)
 
     if dry_run:
-        log("MODO DRY-RUN: no se envían mensajes ni se guarda estado")
-    log(f"Consultando categoría '{CATEGORY_SLUG}' en {WP_BASE_URL} ...")
-    sess = build_session()
-    try:
-        category_id = get_category_id(sess, CATEGORY_SLUG)
-        unseen_raw, _ = fetch_recent_posts(sess, category_id, seen_ids)
-    except WPError as exc:
-        log(f"ERROR consultando el portal: {exc}")
-        return 1
+        log("MODO DRY-RUN: no se envía ni se guarda estado")
+    if migrated:
+        log("Estado migrado al formato multi-fuente v2")
 
-    unseen = [normalize_post(p) for p in unseen_raw]
-    unseen.sort(key=lambda p: p["date_gmt"])  # más antiguas primero
-    log(f"Categoría id={category_id}; publicaciones nuevas detectadas: {len(unseen)}")
-
-    now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=FIRST_RUN_ALERT_DAYS)
-
-    if args.reseed:
-        for post in unseen:
-            seen[str(post["id"])] = post["date_gmt"]
-        state["startup_notified"] = True
-        if not dry_run:
-            save_state(state_path, state)
-        log(f"Re-seed: {len(unseen)} publicaciones marcadas como vistas (sin alertas)")
-        return 0
+    config = {
+        "cmp_base_url": os.getenv("WP_BASE_URL", "https://chilepaisminero.com"),
+        "cmp_category_slug": os.getenv("CATEGORY_SLUG", "trabajo-y-capacitacion"),
+        "cmp_category_id": os.getenv("CMP_CATEGORY_ID", "100"),
+        "computrabajo_max_details": os.getenv("COMPUTRABAJO_MAX_DETAILS", "8"),
+        "linkedin_max_details": os.getenv("LINKEDIN_MAX_DETAILS", "8"),
+        "trabajando_max_details": os.getenv("TRABAJANDO_MAX_DETAILS", "8"),
+    }
 
     sent = 0
     skipped_old_first_run = 0
-    changed = False
+    seeded_items = 0
+    duplicates_skipped = 0
+    total_new = 0
+    ok_sources = 0
+    failed_sources: List[str] = []
+    changed = migrated
+    dry_run_alert_keys: Set[str] = set()
 
-    for post in unseen:
-        decision = deterministic_decision(post)
+    log(f"Revisando {len(SOURCES)} fuentes de oportunidades mineras...")
+    for source in SOURCES:
+        sid = source["id"]
+        name = source["name"]
+        source_initialized = sid in initialized
+        # Fuente nueva en un monitor que ya tiene estado: se siembra (marca visto
+        # sin alertar) para evitar una avalancha de avisos atrasados.
+        seeding = bool(args.reseed) or ((not source_initialized) and not global_first_run)
 
-        if first_run:
-            dt = parse_gmt(post["date_gmt"])
-            if dt is None or dt < cutoff:
-                # En el primer run no alertamos por publicaciones antiguas.
-                seen[str(post["id"])] = post["date_gmt"]
+        try:
+            sess = build_http_session(retries=2, retry_403=bool(source.get("retry_403")))
+            src_config = dict(config)
+            # Al sembrar una fuente nueva no hace falta pedir páginas de detalle.
+            src_config["enrich"] = not seeding
+            items = source["fetch"](sess, set(known_by_source.get(sid, set())), src_config)
+        except SourceError as exc:
+            failed_sources.append(name)
+            log(f"ERROR fuente {name}: {exc}")
+            continue
+        except Exception as exc:  # cualquier fallo inesperado queda aislado
+            failed_sources.append(name)
+            log(f"ERROR inesperado en fuente {name} ({type(exc).__name__}): {str(exc)[:240]}")
+            continue
+
+        ok_sources += 1
+        note = ""
+        if seeding and items:
+            note = " [primera vez: se marcan como vistos sin alertar]"
+        elif not items:
+            note = " [sin novedades]"
+        log(f"Fuente {name}: {len(items)} aviso(s) nuevo(s){note}")
+
+        if not source_initialized:
+            initialized.add(sid)
+            changed = True
+
+        if seeding:
+            for item in items:
+                key = state_key(sid, item["id"])
+                seen[key] = item.get("date_gmt") or item.get("date_local") or ""
+                seeded_items += 1
                 changed = True
-                skipped_old_first_run += 1
+            continue
+
+        items.sort(key=lambda x: x.get("date_gmt") or x.get("date_local") or "")
+        for item in items:
+            key = state_key(sid, item["id"])
+            if key in seen:
+                continue
+            total_new += 1
+
+            if global_first_run:
+                dt = parse_gmt(item.get("date_gmt") or "")
+                if dt is None or dt < cutoff:
+                    seen[key] = item.get("date_gmt") or item.get("date_local") or ""
+                    changed = True
+                    skipped_old_first_run += 1
+                    continue
+
+            decision = deterministic_decision(item)
+            if not decision["prefilter"]:
+                log(f"· [{sid}:{item['id']}] sin coincidencia: {item['title']} ({decision['motivo']})")
+                seen[key] = item.get("date_gmt") or item.get("date_local") or ""
+                changed = True
                 continue
 
-        if not decision["prefilter"]:
-            log(f"· [{post['id']}] sin coincidencia: {post['title']} ({decision['motivo']})")
-            seen[str(post["id"])] = post["date_gmt"]
-            changed = True
-            continue
+            final: Optional[Dict[str, Any]] = None
+            if gemini_key and not args.no_gemini:
+                gem = gemini_decision(item, gemini_key, gemini_model)
+                if gem is not None:
+                    final = gem
+            if final is None:
+                final = {
+                    "relevante": decision["relevante"],
+                    "tipo": decision["tipo"],
+                    "resumen": (item.get("excerpt") or item.get("content") or "")[:400],
+                    "motivo": decision["motivo"],
+                }
+            log(
+                f"· [{sid}:{item['id']}] {'MATCH' if final['relevante'] else 'no'} "
+                f"tipo={final.get('tipo')} | {item['title']} | {final.get('motivo')}"
+            )
 
-        # Candidato: clasificar con Gemini (si hay clave) o con reglas deterministas.
-        final = None
-        if gemini_key and not args.no_gemini:
-            gem = gemini_decision(post, gemini_key, gemini_model)
-            if gem is not None:
-                final = gem
-        if final is None:
-            final = {
-                "relevante": decision["relevante"],
-                "tipo": decision["tipo"],
-                "resumen": post["excerpt"][:400],
-                "motivo": decision["motivo"],
-            }
-        log(
-            f"· [{post['id']}] {'MATCH' if final['relevante'] else 'no'} "
-            f"tipo={final.get('tipo')} | {post['title']} | {final.get('motivo')}"
-        )
+            if not final["relevante"]:
+                seen[key] = item.get("date_gmt") or item.get("date_local") or ""
+                changed = True
+                continue
 
-        if not final["relevante"]:
-            seen[str(post["id"])] = post["date_gmt"]
-            changed = True
-            continue
+            if not final.get("resumen"):
+                final["resumen"] = (item.get("excerpt") or item.get("content") or "")[:400]
 
-        # Es relevante
-        if not final.get("resumen"):
-            final["resumen"] = post["excerpt"][:400]
-        message = format_alert(post, final)
+            fp_keys = alert_fingerprint_keys(item)
+            if any((fp in alert_fps) or (fp in dry_run_alert_keys) for fp in fp_keys):
+                log(f"· [{sid}:{item['id']}] duplicado de una alerta previa; se omite: {item['title']}")
+                duplicates_skipped += 1
+                seen[key] = item.get("date_gmt") or item.get("date_local") or ""
+                changed = True
+                continue
 
-        if dry_run:
-            print("\n--- ALERTA (dry-run) ---")
-            print(message)
-            print("--- fin alerta ---\n")
-            sent += 1
-            continue
+            message = format_alert(item, final)
 
-        if not token:
-            log("Falta TELEGRAM_BOT_TOKEN; no se envía la alerta (se reintentará en la próxima corrida)")
-            continue
-        if not chat_id:
-            info = detect_chat_id(token)
-            if info:
-                chat_id = info["id"]
-                log(f"TELEGRAM_CHAT_ID detectado automáticamente: {chat_id} ({info['name']})")
-        if not chat_id:
-            log("Falta TELEGRAM_CHAT_ID; no se envía la alerta (se reintentará en la próxima corrida)")
-            continue
-        try:
-            send_telegram_message(token, chat_id, message)
-            log(f"Alerta enviada a Telegram: {post['title']}")
-            sent += 1
-            seen[str(post["id"])] = post["date_gmt"]
-            changed = True
-        except TelegramError as exc:
-            log(f"No se pudo enviar la alerta de '{post['title']}': {exc} (se reintentará)")
+            if dry_run:
+                print("\n--- ALERTA (dry-run) ---")
+                print(message)
+                print("--- fin alerta ---\n")
+                sent += 1
+                dry_run_alert_keys.update(fp_keys)
+                continue
+
+            if not token:
+                log("Falta TELEGRAM_BOT_TOKEN; no se envía la alerta (se reintentará en la próxima corrida)")
+                continue
+            if not chat_id:
+                info = detect_chat_id(token)
+                if info:
+                    chat_id = info["id"]
+                    log(f"TELEGRAM_CHAT_ID detectado automáticamente: {chat_id} ({info['name']})")
+            if not chat_id:
+                log("Falta TELEGRAM_CHAT_ID; no se envía la alerta (se reintentará en la próxima corrida)")
+                continue
+            try:
+                send_telegram_message(token, chat_id, message)
+                log(f"Alerta enviada a Telegram: [{name}] {item['title']}")
+                sent += 1
+                seen[key] = item.get("date_gmt") or item.get("date_local") or ""
+                changed = True
+                now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for fp in fp_keys:
+                    alert_fps[fp] = now_iso
+            except TelegramError as exc:
+                log(f"No se pudo enviar la alerta de '{item['title']}': {exc} (se reintentará)")
+
+    # Persistir las fuentes marcadas como inicializadas en esta corrida.
+    state["initialized_sources"] = sorted(initialized)
+
+    if ok_sources == 0:
+        log("ERROR: ninguna fuente respondió; no se envió nada ni se modificó el estado")
+        return 1
+
+    if args.reseed:
+        state["startup_notified"] = True
+        changed = True
+        if not dry_run:
+            save_state(state_path, state)
+        log(f"Re-seed: {seeded_items} avisos marcados como vistos (sin alertas)")
+        return 0
 
     # Mensaje de bienvenida en el primer run con envío real
     if not dry_run and not args.no_start and token and chat_id:
@@ -806,10 +1085,10 @@ def process(args: argparse.Namespace) -> int:
                 send_telegram_message(
                     token,
                     chat_id,
-                    "🟢 <b>Monitor de Empleabilidad activo</b>\n\n"
-                    "Revisaré cada hora la sección Empleabilidad de Chile País Minero y te avisaré "
-                    "cuando publiquen prácticas para ingeniería en minas o trabajos de aprendiz/trainee "
-                    "sin experiencia.\n"
+                    "🟢 <b>Monitor de oportunidades mineras activo</b>\n\n"
+                    f"Revisaré cada hora {len(SOURCES)} fuentes (Chile País Minero, portales de empleo y "
+                    "empresas mineras) y te avisaré cuando publiquen prácticas o memorias para "
+                    "ingeniería en minas, o trabajos de aprendiz/trainee/sin experiencia en minería.\n"
                     f"⚠️ Revisión inicial: solo se alertan publicaciones de los últimos {FIRST_RUN_ALERT_DAYS} días.",
                 )
                 state["startup_notified"] = True
@@ -822,15 +1101,20 @@ def process(args: argparse.Namespace) -> int:
         save_state(state_path, state)
         log(f"Estado guardado en {state_path}")
 
+    failed_txt = f" | fuentes con error: {', '.join(failed_sources)}" if failed_sources else ""
     log(
-        f"Listo. Nuevas revisadas: {len(unseen)} | alertas enviadas: {sent} | "
-        f"antiguas omitidas en primer run: {skipped_old_first_run}"
+        f"Listo. Fuentes OK: {ok_sources}/{len(SOURCES)} | Nuevos revisados: {total_new} | "
+        f"alertas enviadas: {sent} | sembrados en fuentes nuevas: {seeded_items} | "
+        f"duplicados omitidos: {duplicates_skipped} | antiguas omitidas en primer run: "
+        f"{skipped_old_first_run}{failed_txt}"
     )
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Monitor de Empleabilidad de Chile País Minero → Telegram")
+    p = argparse.ArgumentParser(
+        description="Monitor multi-fuente de oportunidades mineras (prácticas/aprendiz) → Telegram"
+    )
     p.add_argument("--dry-run", action="store_true", help="no envía alertas ni guarda estado")
     p.add_argument("--test", action="store_true", help="envía un mensaje de prueba a Telegram")
     p.add_argument("--chat-id", action="store_true", help="detecta el chat_id a partir de mensajes al bot")

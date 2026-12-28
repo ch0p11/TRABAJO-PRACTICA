@@ -2,8 +2,10 @@ name: Monitor Empleabilidad
 
 on:
   schedule:
-    # Cada hora en punto (UTC). GitHub puede retrasar algunos minutos las corridas programadas.
-    - cron: "0 * * * *"
+    # Varias pasadas por hora en minutos fuera de punto (UTC). GitHub puede retrasar
+    # u omitir corridas programadas, sobre todo en el minuto 0; el estado y la
+    # deduplicación evitan alertas repetidas aunque se ejecute más de una vez.
+    - cron: "11,31,51 * * * *"
   workflow_dispatch:
     inputs:
       test_message:
