@@ -4,15 +4,25 @@ Revisa varias veces por hora **9 fuentes de empleo y portales mineros** y envía
 Telegram cuando aparece un aviso nuevo y relevante para un estudiante o egresado de
 **Ingeniería Civil en Minas / Ingeniería de Minas / Ingeniería Civil en Minas** en Chile:
 
-- 🎓 **Práctica profesional / memoria / practicante / memorista** en minería (incluye
-  programas genéricos de prácticas y memorias de empresas mineras, y prácticas de ingeniería
-  en empresas proveedoras del sector cuando el aviso es claramente minero).
-- 🧑‍🏭 **Aprendiz / trainee / sin experiencia / programa de graduados / junior** en minería
-  (aquí también cuentan roles operativos o técnicos de entrada, aunque no pidan ingeniería).
+- 🎓 **Práctica profesional / memoria / practicante / memorista** para el perfil de
+  **Ingeniería Civil en Minas / Ingeniería de Minas** (o programas genéricos de prácticas y
+  memorias de empresas mineras que no nombran otra carrera excluyente).
+- 🧑‍🏭 **Aprendiz / trainee / junior / programa de graduados / sin experiencia** solo cuando
+  el aviso apunta a un **puesto de ingeniería en minería** (carrera de minas explícita o
+  perfil de ingeniería sin otra carrera excluyente).
+
+La regla de fondo es: **cualquier área de la minería, pero el puesto debe ser para un
+ingeniero civil de minas**. Por eso, aunque el aviso mencione minería, se descartan guardias
+y vigilantes, operadores, mantenedores, técnicos, choferes, ayudantes, oficios, personal de
+aseo, RRHH/capacitación, analistas de datos, prevención, logística y prácticas de otras
+ingenierías (mecánica, eléctrica, industrial, química, geología, metalurgia, etc.), salvo que
+el propio aviso incluya también la carrera de Ingeniería (Civil) en Minas.
 
 El sesgo es **precisión primero**: se descartan noticias de personas ya contratadas, cargos
-con experiencia o jefaturas, prácticas de otras carreras (recursos humanos, prevención de
-riesgos, mecánica, electricidad, geología, logística, dibujo, etc.) y artículos o guías.
+con experiencia o jefaturas, prácticas de carreras ajenas y artículos o guías. Las listas de
+carreras se leen en el texto completo del aviso (muchas convocatorias las publican solo en el
+cuerpo o en el detalle), y una mención explícita a la carrera de minas tiene prioridad sobre
+las demás carreras de una lista.
 
 Corre en **GitHub Actions** (gratis en repos públicos; en privados consume minutos del plan).
 El workflow se ejecuta **3 veces por hora** en minutos fuera de punto (`11`, `31` y `51` UTC)
@@ -90,7 +100,8 @@ monitor-empleabilidad/
      clave, deciden las reglas deterministas (más estrictas).
    - Opcional: en **Settings → Secrets and variables → Actions → Variables** puedes definir
      `GEMINI_MODEL` y los topes de páginas de detalle por corrida:
-     `COMPUTRABAJO_MAX_DETAILS`, `LINKEDIN_MAX_DETAILS`, `TRABAJANDO_MAX_DETAILS` (por defecto 8).
+     `COMPUTRABAJO_MAX_DETAILS`, `LINKEDIN_MAX_DETAILS`, `TRABAJANDO_MAX_DETAILS`,
+     `TRABAJAENMINERIA_MAX_DETAILS` (por defecto 8).
 
 3. Verifica los permisos del workflow: **Settings → Actions → General → Workflow permissions**
    debe estar en **Read and write permissions** (el workflow commitea `state/seen.json` para
@@ -123,16 +134,23 @@ temporal y usa `--dry-run` (por ejemplo en PowerShell:
 ## Cómo funciona
 
 - **Obtención (`sources.py`):** cada fuente devuelve avisos normalizados (id, título, empresa,
-  ubicación, texto, fechas, enlace) y omite los ya vistos. En tres bolsas (Computrabajo,
-  Trabajando.com y LinkedIn) se consulta la página de detalle solo a unos pocos candidatos
-  por corrida (tope configurable, por defecto 8) para leer la descripción completa; se
-  priorizan los que tienen pinta minera. LinkedIn espacia las consultas y se detiene si
-  responde `429`.
+  ubicación, texto, fechas, enlace) y omite los ya vistos. En cuatro fuentes (Computrabajo,
+  Trabajando.com, LinkedIn y los avisos externos de TrabajaEnMineria) se consulta la página de
+  detalle solo a unos pocos candidatos por corrida (tope configurable, por defecto 8) para
+  leer la descripción completa o el JSON-LD `JobPosting`; se priorizan los que tienen pinta
+  minera. LinkedIn espacia las consultas y se detiene si responde `429`.
 - **Prefiltro y clasificación determinista (`monitor.py`):** detecta señales de práctica o
   memoria (incluidos programas genéricos “prácticas y memorias” en minería) o de
-  aprendiz/trainee/sin experiencia/graduados; exige contexto minero y descarta falsos
-  positivos típicos (“mejores prácticas”, “prácticas operacionales/ambientales”, cargos que
-  coordinan prácticas, avisos “Junior / Senior”, títulos de carreras ajenas, etc.).
+  aprendiz/trainee/sin experiencia/graduados; exige contexto minero y perfil de ingeniería de
+  minas. El contexto minero real (minería, faena, cobre, empresas mineras…) es distinto de la
+  palabra “minas” dentro de una lista de carreras: una consultora genérica que lista
+  “ingeniería civil (industrial, minas, mecánica…)” no cuenta como aviso minero, mientras que
+  una empresa minera con esa misma lista sí. Se descartan falsos positivos típicos (“mejores
+  prácticas”, “prácticas operacionales/ambientales”, cargos que coordinan prácticas, avisos
+  “Junior / Senior”, guardias, operadores, técnicos y títulos de carreras ajenas). Proveedores
+  de equipos (Finning, Komatsu, Weir, Metso, Sandvik, Epiroc) no aportan contexto minero por
+  sí solos: sus programas suelen ser de mecánica/industrial, y un puesto real de ingeniería en
+  minas en esas empresas entra por la mención explícita de la carrera.
 - **Gemini (opcional):** solo los candidatos que pasan el prefiltro se envían a Gemini. Si
   Gemini responde `relevante=false`, se descarta; si Gemini falla, se usa la regla
   determinista.

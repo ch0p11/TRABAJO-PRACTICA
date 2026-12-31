@@ -638,6 +638,7 @@ def fetch_trabajaenmineria(
         raise SourceError("respuesta inesperada de TrabajaEnMineria")
 
     items: List[Dict[str, Any]] = []
+    extras_by_id: Dict[str, str] = {}
     for raw in jobs:
         if not isinstance(raw, dict):
             continue
@@ -668,6 +669,7 @@ def fetch_trabajaenmineria(
         descripcion = clean_html(raw.get("description"))
         salary = clean_html(raw.get("salary"))
         extra = f"Sueldo: {salary}" if salary else ""
+        extras_by_id[item_id] = extra
         items.append(
             make_item(
                 source_id="trabajaenmineria",
@@ -686,6 +688,52 @@ def fetch_trabajaenmineria(
                 is_listing=True,
             )
         )
+
+    # El jobs.json del agregador suele traer solo un extracto corto (p. ej.
+    # Finning "Memorias 2027 Chile" sin la lista de carreras). Para avisos
+    # candidatos se lee el JSON-LD JobPosting de la página original; si no hay
+    # JSON-LD o falla la descarga, se conserva el item tal cual.
+    enrich = bool(config.get("enrich", True))
+    max_details = _detail_cap(
+        config, "trabajaenmineria_max_details", "TRABAJAENMINERIA_MAX_DETAILS", 8
+    )
+    if enrich and max_details > 0 and items:
+        candidate_indices = [
+            idx
+            for idx, it in enumerate(items)
+            if _candidate_title_for_detail(it["title"])
+            and str(it.get("link") or "").startswith("http")
+            and str(it.get("link") or "").rstrip("/") != "https://trabajaenmineria.cl"
+        ]
+        candidate_indices.sort(
+            key=lambda idx: 0
+            if _mining_hint(items[idx]["title"], items[idx].get("company", ""))
+            else 1
+        )
+        for idx in candidate_indices[:max_details]:
+            it = items[idx]
+            detail = _fetch_jobposting_detail(sess, it["link"])
+            if not detail or not detail.get("description"):
+                continue
+            desc = detail["description"]
+            company = it.get("company") or detail.get("company") or ""
+            location = it.get("location") or detail.get("location") or ""
+            items[idx] = make_item(
+                source_id="trabajaenmineria",
+                source_name="TrabajaEnMineria",
+                item_id=it["id"],
+                title=it["title"],
+                link=it["link"],
+                date_local=it["date_local"],
+                date_gmt=it["date_gmt"],
+                company=company,
+                location=location,
+                excerpt=desc[:500],
+                content=desc,
+                origin=it.get("origin", ""),
+                extra_text=extras_by_id.get(it["id"], ""),
+                is_listing=True,
+            )
     return items
 
 
@@ -695,33 +743,39 @@ def fetch_trabajaenmineria(
 
 _ENTRY_LOCAL_RE = re.compile(
     r"practic|memor|trainee|aprendiz|sin experiencia|graduad|primer empleo|"
-    r"recien|junior|entry[ -]?level|intern|graduate"
+    r"recien|junior|entry[ -]?level|internship|intern\b|graduate"
 )
-_STRONG_ENTRY_LOCAL_RE = re.compile(
-    r"trainee|aprendiz|sin experiencia|graduad|primer empleo|recien|entry[ -]?level|graduate"
+# Carrera minera explícita en el título (permite leer el detalle aunque haya
+# palabras de otras áreas, p. ej. "Ingeniero de Permisos Junior (Ingeniero Civil en minas)").
+_MINING_CAREER_LOCAL_RE = re.compile(
+    r"ingenier\w*(?:\s*\([a-z]+\)|\s*/[a-z]+)?\s+(?:(?:civil(?:es)?|de\s+ejecucion)\s+)?"
+    r"(?:de\s+|en\s+)?(?:minas|mineria)\b|\bmining\s+engineer\w*|\bmencion\s+(?:en\s+)?(?:minas|mineria)\b"
 )
-_MINING_TITLE_LOCAL_RE = re.compile(r"\bminas?\b|\bmining\b|\bminer[oa]\b")
 # Carreras/áreas ajenas a minería que nunca ameritan consultar el detalle
-# (salvo que el título mencione minería).
+# (salvo que el título mencione explícitamente la carrera minera).
 _NON_ENGINEERING_LOCAL_RE = re.compile(
-    r"recursos?\s+humanos|rr\.?\s?hh|\bhr\b|contab|auditor|finanz|administra|marketing|publicidad|"
-    r"comercial|ventas?|vendedor|juridic|legal|abogad|psicolog|prevencion de riesgos|"
-    r"prevencionista|sostenibilidad|medio ambiente|informatic|computacion|"
-    r"soporte ti|tecnologias de la informacion|ciencia de datos|diseno grafico|"
+    r"recursos?\s+humanos|rr\.?\s?hh|\bhr\b|contab|contador|auditor|finanz|administra|marketing|publicidad|"
+    r"comercial|ventas?|vendedor|juridic|legal|abogad|derecho|psicolog|prevencion|seguridad|"
+    r"guardia|vigilante|sostenibilidad|medio ambiente|ambiental|"
+    r"analista de datos|analitica de datos|ciencia de datos|data analyst|business intelligence|big data|"
+    r"formacion corporativa|liderazgo|capacitacion|desarrollo organizacional|"
+    r"informatic|computacion|soporte ti|tecnologias de la informacion|diseno grafico|"
     r"gestion\s+documental|investigacion\s+de\s+mercado|transformacion\s+digital|"
-    r"secretari|recepcion|call center|atencion al cliente|reclutamiento|seleccion|"
+    r"secretari|recepcion|call center|atencion al cliente|reclutamiento|seleccion|asistente|"
     r"comunicaciones|periodismo|cocin\w*|garzon\w*|barista|gastronom|nutricion|veterinar|"
     r"enfermer|kinesiolog|educacion|docencia|geolog|arquitectur|logistic|adquisiciones|"
-    r"compras|abastecimiento|human resources|accounting|finance|marketing|sales|"
-    r"legal|communications|geology|logistics|procurement|administration"
+    r"compras|abastecimiento|operador|mantenedor|mantencion|mantenimiento|tecnico|tecnica|"
+    r"muestrero|chofer|conductor|repartidor|ayudante|auxiliar|aseo|bodega|"
+    r"soldador|soldadura|albanil|gasfiter|carpinter|fresador|tornero|topograf|metalurg|"
+    r"human resources|accounting|finance|marketing|sales|"
+    r"legal|communications|geology|logistics|procurement|administration|safety"
 )
-# Otras ingenierías: se omiten si el título es solo de práctica/memoria, pero sí
-# se consultan si el título es trainee/aprendiz/sin experiencia (pueden ser una
-# oportunidad de entrada en minería, p. ej. "Ingeniero Civil mecánico Trainee").
+# Otras ingenierías/especialidades: si el título las pide explícitamente no se
+# consulta el detalle (no es un puesto para ingeniería en minas).
 _OTHER_ENGINEERING_LOCAL_RE = re.compile(
-    r"mecanic|electric|electronic|quimic|industrial|estructural|geotecnic|ambiental|"
-    r"obras civiles|construccion|automatizacion|instrumentacion|telecomunicaciones|"
-    r"mecatronica|electromecanica"
+    r"mecanic|electric|electronic|quimic|industrial|estructural|geotecnic|geotechnical|"
+    r"geomecanic|ambiental|obras civiles|construccion|automatizacion|instrumentacion|"
+    r"telecomunicaciones|mecatronica|electromecanica"
 )
 
 
@@ -729,11 +783,11 @@ def _candidate_title_for_detail(title: str) -> bool:
     ft = fold(title)
     if not _ENTRY_LOCAL_RE.search(ft):
         return False
-    if _MINING_TITLE_LOCAL_RE.search(ft):
+    if _MINING_CAREER_LOCAL_RE.search(ft):
         return True
     if _NON_ENGINEERING_LOCAL_RE.search(ft):
         return False
-    if _OTHER_ENGINEERING_LOCAL_RE.search(ft) and not _STRONG_ENTRY_LOCAL_RE.search(ft):
+    if _OTHER_ENGINEERING_LOCAL_RE.search(ft):
         return False
     return True
 
@@ -803,6 +857,38 @@ def _location_from_jobposting(obj: Dict[str, Any]) -> str:
         ]
         return ", ".join(x for x in parts if x)
     return clean_html(loc.get("name"))
+
+
+def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict[str, Any]]:
+    """Lee el JSON-LD JobPosting de una oferta externa (Chiletrabajos, Finning, etc.).
+
+    Se usa para avisos de TrabajaEnMineria cuyo jobs.json trae un extracto corto.
+    Devuelve None si la página no responde o no trae JobPosting con descripción.
+    """
+    try:
+        resp = _get(sess, link, timeout=20)
+    except Exception:
+        return None
+    if resp.status_code >= 400:
+        return None
+    soup = BeautifulSoup(resp.text, "html.parser")
+    obj = _parse_jobposting_ld(soup)
+    if not obj:
+        return None
+    out: Dict[str, Any] = {}
+    description = clean_html(obj.get("description"))
+    if not description:
+        return None
+    out["description"] = description
+    org = obj.get("hiringOrganization")
+    if isinstance(org, dict):
+        name = clean_html(org.get("name"))
+        if name:
+            out["company"] = name
+    location = _location_from_jobposting(obj)
+    if location:
+        out["location"] = location
+    return out
 
 
 def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Dict[str, Any]]:

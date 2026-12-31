@@ -205,69 +205,157 @@ LISTING_TITLE_ENTRY_RE = re.compile(r"\bjunior\b|\bgraduate\b|\bintern(?:ship)?s
 
 MINING_CAREER_RE = re.compile(
     r"(?:"
-    r"ingenier(?:o|a|os|as|ia)\s+(?:(?:civil(?:es)?\s+)?(?:de\s+|en\s+)?minas|de\s+ejecucion\s+en\s+minas|de\s+ejecucion\s+minera)"
-    r"|ing\.?\s*(?:civil\s+)?(?:de\s+|en\s+)?minas"
-    r"|ingenieria\s+civil\s+(?:en|de)\s+(?:[a-z/]+\s*(?:,\s*|y\s+|o\s+|e\s+)){0,6}minas\b"
-    r"|mencion\s+(?:en\s+)?minas"
-    r"|ejecucion\s+en\s+minas"
+    r"ingenier(?:o|a|os|as|ia)\s+(?:(?:civil(?:es)?\s+)?(?:de\s+|en\s+)?(?:minas|mineria)|"
+    r"de\s+ejecucion\s+en\s+(?:minas|mineria)|de\s+ejecucion\s+minera)"
+    r"|ing\.?\s*(?:civil\s+)?(?:de\s+|en\s+)?(?:minas|mineria)"
+    r"|ingenieria\s+civil\s+(?:en|de)\s+(?:[a-z/]+\s*(?:,\s*|y\s+|o\s+|e\s+)){0,6}(?:minas|mineria)\b"
+    r"|mencion\s+(?:en\s+)?(?:minas|mineria)"
+    r"|ejecucion\s+en\s+(?:minas|mineria)"
     r"|mining\s+engineer(?:ing)?"
     r")"
 )
 
-# "carreras vinculadas a la minería" (Codelco, etc.) o listas de carreras donde aparece "minas"
+# "carreras vinculadas/afines/relacionadas/ligadas a la minería" (Codelco, etc.)
+# dentro de una misma frase.
 GENERIC_MINING_CAREERS_RE = re.compile(
-    r"(?:carreras?\s+(?:vinculadas?|afines?|relacionadas?)[^.]{0,80}mineria"
-    r"|(?:ingenieria|ingenierias|especialidades|carreras?|civiles?)\b[^.]{0,90}\bminas\b)"
+    r"\b(?:carreras?|ingenierias?|especialidades|profesiones)\s+"
+    r"(?:vinculadas?|afines?|relacionadas?|ligadas?)[^.]{0,80}\bminer(?:ia|a)\b"
+)
+
+# Listas de carreras que nombran explícitamente "Minas" (p. ej. "Ingeniería Civil
+# (Minas, Mecánica, Eléctrica)" o "ingenierías civiles ...: minas, ..."). Solo
+# cuentan como perfil minero si además hay contexto minero real en el aviso
+# (ver deterministic_decision), para no aceptar listas genéricas de consultoras.
+CAREER_LIST_MINING_RE = re.compile(
+    r"(?:ingenierias?\s+civiles?|ingenieria\s+civil|especialidades)"
+    r"[^.]{0,120}\bminas\b"
 )
 
 MINING_CONTEXT_RE = re.compile(
-    r"\b(?:mineria|miner[oa]s?|minas?|mining|mine|mineral(?:es|s)?|"
+    # Ojo: "minas" a secas no cuenta como contexto minero (aparece en listas de
+    # carreras). La carrera "ingeniería en minas" se detecta con MINING_CAREER_RE.
+    r"\b(?:mineria|miner[oa]s?|mina|mining|mine|mineral(?:es|s)?|"
     r"faenas?\s+(?:mineras?|de\s+mineria)|cobre|litio|oro|plata|hierro|yodo|salitre|"
     r"relaves?|tailings|rajo|open\s*pit|lixiviacion|leaching|fundicion|smelter|metalurg\w*|"
     r"sernageomin|enami|codelco|collahuasi|escondida|pelambres|centinela|zaldivar|antucoya|teck|"
-    r"kinross|anglo\s*american|lundin|sqm|albemarle|capstone|gold\s*fields|cmp|komatsu|ausenco|"
+    # Ojo: proveedores de equipos (Finning, Komatsu, Weir, Metso, Sandvik,
+    # Epiroc) no cuentan como contexto minero por sí solos: sus programas de
+    # práctica suelen ser de mecánica/industrial. Si un aviso de esos proveedores
+    # pide explícitamente Ingeniería en Minas, entra por MINING_CAREER_RE.
+    r"kinross|anglo\s*american|lundin|sqm|albemarle|capstone|gold\s*fields|cmp|ausenco|"
     r"glencore|altonorte|bhp|amsa|quebrada\s+blanca|mantoverde|caserones|candelaria|salares\s+norte|"
-    r"sierra\s+gorda|pucobre|ecometales|orica|enaex|weir|metso|sandvik|epiroc|ferrostaal|"
+    r"sierra\s+gorda|pucobre|ecometales|orica|enaex|"
     r"micromine|maptek|hexagon|dyno\s*nobel|maxam|minera\s+cruz|lomas\s+bayas|el\s+abra|"
     r"chuquicamata|radomiro\s+tomic|el\s+teniente|spence|cerro\s+colorado|andes\s+iron|dominga|"
-    r"finning|cantera)\b"
+    r"cantera)\b"
 )
 
-# Carreras/áreas que NO corresponden al perfil objetivo (señal explícita en el título).
-# Si el título además menciona "minas"/"mining engineer", se prioriza la carrera minera.
+# Carreras, áreas y roles que NO corresponden al perfil objetivo cuando aparecen
+# en el título (salvo que el título mencione explícitamente la carrera minera,
+# como "Ingeniero de Permisos Junior (Ingeniero Civil en minas)").
+# Cubre áreas administrativas/otras ingenierías y roles operativos o de servicio
+# (guardias, operadores, mantenedores, técnicos, oficios, etc.).
 NON_MINING_CAREER_RE = re.compile(
     r"\b(?:"
     r"recursos\s+humanos|reclutamiento|seleccion|compensaciones|gestion\s+de\s+personas|"
-    r"human\s+resources|\bhr\b|rrhh|contab\w*|auditor\w*|finanz\w*|administra\w*|"
+    r"gestion\s+del?\s+talento|desarrollo\s+organizacional|formacion\s+corporativa|liderazgo|"
+    r"capacitacion|clima\s+laboral|nominas?|remuneraciones|beneficios|"
+    r"human\s+resources|\bhr\b|rrhh|contab\w*|contador\w*|auditor\w*|finanz\w*|administra\w*|"
     r"marketing|publicidad|comercial(?:es)?|ventas?|vendedor\w*|"
-    r"juridic\w*|legal|abogad\w*|psicolog\w*|prevencion\w*|"
+    r"juridic\w*|legal|abogad\w*|derecho|psicolog\w*|prevencion\w*|seguridad|"
     r"sostenibilidad|medio\s+ambiente|ambiental\w*|"
-    r"informatic\w*|computacion|soporte\s+ti|tecnologias?\s+de\s+la\s+informacion|ciencia\s+de\s+datos|"
+    r"analista\s+de\s+datos|analitica\s+de\s+datos|ciencia\s+de\s+datos|data\s+analyst|"
+    r"business\s+intelligence|inteligencia\s+de\s+negocios|big\s+data|machine\s+learning|"
+    r"informatic\w*|computacion|soporte\s+ti|tecnologias?\s+de\s+la\s+informacion|"
+    r"gestion\s+documental|transformacion\s+digital|"
     r"diseno\s+grafico|secretari\w*|recepcion\w*|call\s+center|atencion\s+al\s+cliente|"
+    r"asistente|asuntos\s+publicos|relaciones\s+(?:publicas|institucionales)|asuntos\s+corporativos|"
     r"comunicaciones|periodismo|gastronom\w*|nutricion\w*|veterinari\w*|enfermer\w*|kinesiolog\w*|"
-    r"educacion|docencia|geolog\w*|arquitectur\w*|obras\s+civiles|construccion\w*|hormigon|concreto|"
-    r"impermeabiliz\w*|albanil\w*|gasfiter\w*|carpinter\w*|logistic\w*|adquisiciones|compras?|abastecimiento|bodeg\w*|"
+    r"educacion|docencia|geolog\w*|arquitectur\w*|agronom\w*|"
+    r"geotecnic\w*|geotechnical|geomecanic\w*|topograf\w*|metalurg\w*|"
+    r"mecanic\w*|electric\w*|electronic\w*|electromecanic\w*|quimic\w*|industrial(?:es)?|"
+    r"estructural\w*|automatizacion|instrumentacion|telecomunicacion\w*|mecatronic\w*|"
+    r"obras\s+civiles|construccion\w*|hormigon|concreto|"
+    r"impermeabiliz\w*|albanil\w*|gasfiter\w*|carpinter\w*|encofrador\w*|armador\w*|montajista|"
+    r"logistic\w*|adquisiciones|compras?|abastecimiento|bodega\w*|bodeguer\w*|"
     r"dibujante|delineante|dibujo\s+tecnico|cadista|desarrollador|software|full[ -]?stack|frontend|backend|devops|ciberseguridad|"
+    # Roles operativos / de servicio / oficios: no son puestos de ingeniero.
+    r"guardia(?:s)?|vigilante(?:s)?|agente\s+de\s+seguridad|"
+    r"operador(?:a|es|as)?|mantenedor(?:a|es|as)?|mantencion|mantenimiento|"
+    r"tecnic[oa]s?(?:\s*/\s*[ao])?\s+(?:(?:universitari[oa]s?|de\s+nivel\s+superior|"
+    r"nivel\s+superior|superior|medio)\s+)?(?:en|de|especialista|electric\w*|mecanic\w*|mantencion\w*|"
+    r"operacion\w*|miner\w*|metalurg\w*|quimic\w*|ambiental\w*|informatic\w*|logistic\w*|"
+    r"admin\w*|prevencion\w*|seguridad\w*|construccion\w*|dibujo\w*|enfermer\w*|automotriz|industrial\w*)|"
+    r"muestrer[oa]s?|chofer|conductor(?:a|es|as)?|repartidor\w*|"
+    r"ayudante|auxiliar|peon|jornalero|aseador\w*|aseo|estibador\w*|"
+    r"soldador\w*|soldadura|fresador\w*|tornero\w*|"
     r"accounting|finance|sales|communications|geology|logistics|"
     r"procurement|administration|environmental|safety"
     r")\b"
 )
 
+# Roles operativos, de servicio o de oficina que NUNCA son un puesto de
+# ingeniero, aunque el título mencione una carrera minera (p. ej. "Secretaria
+# Ingeniería en Minas" o "Guardia de Seguridad - Ingeniería en Minas"). Estos
+# no se anulan por MINING_CAREER_RE.
+NON_ENGINEERING_ROLE_RE = re.compile(
+    r"(?:"
+    # "Técnico/a ..." como rol al inicio del título ("Técnico Universitario en
+    # Minas"). "Técnico en X" a mitad de título también lo cubre
+    # NON_MINING_CAREER_RE. No bloquear "prácticas para técnicos y
+    # universitarios" (rol en plural a mitad de frase, convocatoria amplia).
+    r"^\s*tecnic[oa]s?(?:\s*/\s*[ao])?\b|"
+    r"\b(?:guardia(?:s)?|vigilante(?:s)?|agente\s+de\s+seguridad|"
+    r"operador(?:a|es|as)?|mantenedor(?:a|es|as)?|"
+    r"muestrer[oa]s?|chofer|conductor(?:a|es|as)?|repartidor\w*|"
+    r"ayudante|auxiliar|peon|jornalero|aseador\w*|estibador\w*|"
+    r"soldador\w*|fresador\w*|tornero\w*|albanil\w*|gasfiter\w*|carpinter\w*|"
+    r"secretari\w*|recepcion\w*|call\s+center|asistente|"
+    r"contador\w*|administrativ\w*)"
+    r"\b)"
+)
+
 # Otras carreras/áreas de estudio explícitas: si un aviso de práctica solo dice
 # "estudiante de ingeniería" pero especifica una carrera ajena, no aplica.
+# Se evalúa sobre el texto completo porque muchas listas de carreras (Finning,
+# MindCo, Ausenco, Albemarle) aparecen en el cuerpo y no en el título/extracto.
+# Una mención explícita a la carrera minera (MINING_CAREER_RE / CAREER_LIST_MINING_RE)
+# tiene prioridad y permite avisos que listan varias carreras incluida Minas.
 NON_MINING_STUDY_RE = re.compile(
     r"\b(?:"
     r"ingenier(?:ia|o|a)\s+(?:(?:civil|comercial|industrial|de\s+ejecucion)\s+)?(?:en\s+|de\s+)?"
     r"(?:mecanic[oa]|electric[oa]|electronic[oa]|industrial|comercial|quimic[oa]|informatic[oa]|"
     r"geologic[oa]|geologia|ambiental|biomedic[oa]|estructural|transporte|civil\s+estructural|"
     r"automatizacion|instrumentacion|telecomunicaciones|mecatronica|electromecanica|"
-    r"obras\s+civiles|construccion)"
+    r"obras\s+civiles|construccion|geotecni\w*|geomecani\w*|topograf[oa]|metalurgic[oa]|"
+    r"hidraulic[oa]|hidrolog\w*|agronom\w*|forestal|recursos\s+naturales)"
+    # Listas tipo "Ingeniería Civil, Mecánica, Metalúrgica, ..." o
+    # "Ingeniería Civil (industrial, minas, mecánica, ...)".
+    r"|ingenieria\s+civil\s*[\(,]\s*(?:mecanic|electric|electronic|industrial|comercial|"
+    r"quimic|metalurg|geotecni|geomecani|ambiental|estructural|hidraul|hidrolog|construccion|"
+    r"obras\s+civiles|informatic|computacion|biomedic|transporte|automatiz|telecom|mecatron|"
+    r"electromecan|geolog)\w*"
     r"|tecnic[oa]\s+en\s+(?:prevencion|mecanic[oa]|electric[oa]|electronic[oa]|administracion|"
-    r"contabilidad|logistica|enfermeria|construccion|obras\s+civiles|dibujo|delineacion)"
+    r"contabilidad|logistica|enfermeria|construccion|obras\s+civiles|dibujo|delineacion|"
+    r"mineria|operaciones\s+mineras|explotacion\s+minera|geomineria|metalurgia|"
+    r"mantencion|mantenimiento|mecanica|automotriz|electricidad|quimica)"
     r"|area\s+de\s+(?:logistica|abastecimiento|adquisiciones)|logistica\s+y\s+abastecimiento"
     r"|prevencion\s+de\s+riesgos|prevencionista"
-    r"|liceo|ensenanza\s+media|educacion\s+media|(?:tercero|cuarto)\s+medio"
+    r"|recursos\s+humanos|rrhh|\bhr\b|formacion\s+corporativa|liderazgo|capacitacion|"
+    r"desarrollo\s+organizacional|gestion\s+de\s+personas|gestion\s+del?\s+talento|"
+    r"analista\s+de\s+datos|analitica\s+de\s+datos|ciencia\s+de\s+datos|data\s+analyst|"
+    r"business\s+intelligence|inteligencia\s+de\s+negocios|big\s+data|"
+    r"geotecni\w*|geotechnical|geomecani\w*|topograf\w*|metalurg\w*|"
+    r"administracion|contabilidad|auditoria|marketing|publicidad|derecho|psicologia|"
+    r"periodismo|diseno\s+grafico|relaciones\s+publicas|gastronomia|enfermeria|"
+    r"kinesiologia|nutricion|veterinaria|"
+    r"liceo|ensenanza\s+media|educacion\s+media|(?:tercero|cuarto)\s+medio"
     r")\b"
+)
+
+# Señal de que el aviso apunta a un perfil de ingeniería (título/extracto).
+ENGINEERING_SIGNAL_RE = re.compile(
+    r"(?:\bingenier(?:ia|ias|o|a|os|as)\b|\bing\.)"
 )
 
 SENIORITY_RE = re.compile(
@@ -333,17 +421,27 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
     strong_entry = bool(ENTRY_PROGRAM_STRONG_RE.search(clean_head))
     entry_head = bool(ENTRY_RE.search(clean_head))
     title_entry = bool(is_listing and LISTING_TITLE_ENTRY_RE.search(clean_title))
-    # "Ingeniero de Minas Junior" solo cuenta si el título/empresa es minero.
-    title_entry_ok = title_entry and bool(
-        MINING_CONTEXT_RE.search(f_title_company) or MINING_CAREER_RE.search(f_title)
-    )
-    entry_signal = entry_head or title_entry_ok
-    career = bool(MINING_CAREER_RE.search(f_text))
+    pure_context = bool(MINING_CONTEXT_RE.search(f_text))
+    title_has_mining_career = bool(MINING_CAREER_RE.search(f_title))
+    strong_career = bool(MINING_CAREER_RE.search(f_text))
     generic_careers = bool(GENERIC_MINING_CAREERS_RE.search(f_text))
-    mining_context = bool(MINING_CONTEXT_RE.search(f_text))
-    mining_title_company = bool(
-        MINING_CONTEXT_RE.search(f_title_company) or MINING_CAREER_RE.search(f_title)
+    # "Minas" dentro de una lista de carreras solo cuenta si el aviso tiene
+    # contexto minero real (minería, faena, empresa minera, etc.), no en una
+    # consultora genérica que solo lista "ingeniería civil (industrial, minas...)".
+    career_list_mining = pure_context and bool(CAREER_LIST_MINING_RE.search(clean_text))
+    career = strong_career or career_list_mining
+    mining_context = (
+        pure_context or title_has_mining_career or strong_career or generic_careers
     )
+    mining_title_company = bool(
+        MINING_CONTEXT_RE.search(f_title_company)
+        or title_has_mining_career
+        or GENERIC_MINING_CAREERS_RE.search(f_title)
+    )
+    # "Ingeniero de Minas Junior" / "Ingeniero de Permisos Junior (Ingeniero Civil
+    # en minas)" solo cuentan como señal de entrada si el título/empresa es minero.
+    title_entry_ok = title_entry and mining_title_company
+    entry_signal = entry_head or title_entry_ok
     if title_senior and not strong_entry:
         # "Junior / Senior", "Senior ...": no es oportunidad de entrada.
         entry_signal = False
@@ -356,12 +454,16 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
     practice_program = bool(PRACTICE_PROGRAM_RE.search(clean_head)) or bool(
         PRACTICE_PROGRAM_RE.search(clean_title)
     )
-    non_mining_role = bool(NON_MINING_CAREER_RE.search(f_title)) and not bool(
-        MINING_CAREER_RE.search(f_title)
+    hard_non_engineering = bool(NON_ENGINEERING_ROLE_RE.search(clean_title))
+    non_mining_role = hard_non_engineering or (
+        bool(NON_MINING_CAREER_RE.search(f_title)) and not title_has_mining_career
     )
-    other_study = bool(NON_MINING_STUDY_RE.search(clean_head)) or bool(
-        NON_MINING_STUDY_RE.search(simplify_gender(fold(company)))
+    other_study = (
+        bool(NON_MINING_STUDY_RE.search(clean_head))
+        or bool(NON_MINING_STUDY_RE.search(clean_text))
+        or bool(NON_MINING_STUDY_RE.search(simplify_gender(fold(company))))
     )
+    engineering_head = bool(ENGINEERING_SIGNAL_RE.search(clean_head))
 
     out = {
         "relevante": False,
@@ -377,6 +479,9 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
             "mining": mining_context,
             "practice_program": practice_program,
             "non_mining_role": non_mining_role,
+            "other_study": other_study,
+            "title_career": title_has_mining_career,
+            "engineering_head": engineering_head,
             "listing": is_listing,
         },
     }
@@ -403,20 +508,40 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
     else:
         opening = True
 
+    # Práctica/memoria: exige mención explícita a la carrera minera, o un
+    # programa de prácticas/memorias en contexto minero que no pida otra
+    # carrera (p. ej. Codelco/CMP "prácticas y memorias 2027"). Un aviso que
+    # lista carreras ajenas sin incluir Minas se descarta.
     practice_career_ok = (
         career
         or generic_careers
-        or (practice_program and mining_context and not other_study)
+        or (
+            (practice_program or (pure_context and engineering_head))
+            and mining_context
+            and not other_study
+        )
     )
     if practice_signal and practice_career_ok and opening:
         out.update(relevante=True, tipo="practica", motivo="práctica/memoria + perfil minero")
         return out
-    if entry_signal and mining_context and opening:
+
+    # Entrada (aprendiz/trainee/junior/sin experiencia): debe apuntar al perfil
+    # de ingeniero en minas (carrera mencionada, o perfil de ingeniería sin
+    # carreras ajenas). No basta "sin experiencia" + minería: guardias,
+    # operadores, mantenedores, aprendices técnicos y otras carreras no aplican.
+    entry_profile_ok = (
+        career
+        or generic_careers
+        or (engineering_head and not other_study)
+    )
+    if entry_signal and mining_context and opening and entry_profile_ok:
         out.update(relevante=True, tipo="aprendiz", motivo="aprendiz/trainee/sin experiencia en minería")
         return out
 
     if not opening:
         out["motivo"] = "parece noticia o artículo sin convocatoria abierta"
+    elif entry_signal and mining_context and not entry_profile_ok:
+        out["motivo"] = "aprendiz/trainee/junior no orientado a ingeniería en minas"
     elif practice_signal and not practice_career_ok:
         out["motivo"] = "práctica/memoria sin mención a ingeniería en minas"
     else:
@@ -428,31 +553,42 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
 # Clasificación opcional con Gemini
 # --------------------------------------------------------------------------
 
-GEMINI_PROMPT = """Eres un filtro para un estudiante/egresado de Ingeniería Civil en Minas en Chile.
+GEMINI_PROMPT = """Eres un filtro para un estudiante/egresado de Ingeniería Civil en Minas / Ingeniero de Minas en Chile.
 Recibirás una publicación de empleabilidad de Chile País Minero o un aviso de una bolsa de trabajo/portal de empleo (minería y empresas proveedoras).
 
-Decide si es una OPORTUNIDAD ABIERTA relevante para ese perfil, de uno de estos tipos:
+REGLA DE ORO: el usuario quiere trabajar en CUALQUIER ÁREA de la minería, pero el puesto debe ser para un
+ingeniero civil de minas (o ingeniero de minas / ingeniería de minas). No bastan "minería" o "sin experiencia":
+el aviso debe estar dirigido a ese perfil de ingeniería.
+
+Decide si es una OPORTUNIDAD ABIERTA relevante, de uno de estos tipos:
 
 1. "practica": convocatoria de práctica profesional, práctica, práctica pagada, práctica de verano/invierno,
-   memoria de título, practicantes o memoristas, dirigida a estudiantes de ingeniería civil en minas
-   (o carreras de ingeniería en minas / ingeniería civil con mención minas, o carreras de ingeniería
-   claramente vinculadas a la minería en una empresa minera). También cuentan los programas genéricos de
-   "prácticas y memorias" de empresas mineras.
-2. "aprendiz": convocatoria de trabajo como aprendiz, programa de aprendices, trainee, programa de graduados,
-   jóvenes profesionales o puesto inicial "sin experiencia" en una empresa minera o proveedora minera.
-   Aquí SÍ cuentan aunque no pidan ingeniería (ej.: aprendiz operador, trainee mantención, aprendiz de planta).
+   memoria de título, practicantes o memoristas, donde la carrera de Ingeniería (Civil) en Minas esté
+   explícitamente incluida (aunque la lista incluya además mecánica, eléctrica, industrial, metalurgia, etc.),
+   o un programa genérico de "prácticas y memorias" de una empresa minera que no excluya ni esté dirigido
+   solo a otras carreras/roles.
+2. "aprendiz": puesto inicial junior/trainee/programa de graduados/jóvenes profesionales o "sin experiencia"
+   orientado a ingeniería (idealmente Ingeniería en Minas) en una empresa minera, de ingeniería minera o
+   proveedora. Un programa genérico de aprendices de planta u operadores NO cuenta.
 
 Marca relevante=false si:
+- El puesto es operativo, técnico, de servicio u oficio, aunque mencione minería o "sin experiencia":
+  guardia/vigilante/seguridad, operador, mantenedor/mecánico, técnico, muestreador, chofer/conductor,
+  ayudante/auxiliar/peon, aseo, soldador, albañil, gasfiter, carpintero, bodeguero, etc.
+- Es una práctica o puesto de otra carrera/área (recursos humanos, formación corporativa/capacitación,
+  marketing, comunicaciones, contabilidad/finanzas, administración, logística/compras, prevención de
+  riesgos, geología, metalurgia, ambiente, datos/analítica/software, derecho, psicología, etc.), de otra
+  ingeniería (mecánica, eléctrica, electrónica, industrial, química, civil obras, estructural, hidráulica,
+  geotecnia, automatización, telecomunicaciones...) o de un programa de aprendices/trainee operativo,
+  SALVO que el aviso incluya también explícitamente la carrera de Ingeniería (Civil) en Minas.
+- Es una consultora/empresa genérica que lista "ingeniería civil (industrial, minas, mecánica...)" sin
+  contexto minero propio: la palabra "minas" en una lista de carreras no basta si el aviso no es de minería.
 - Es una noticia sobre personas que YA ingresaron, ya fueron seleccionadas, ya terminaron su práctica o
   ya se capacitaron ("incorpora a X aprendices", "recibe nueva generación", "inicia entrenamiento"),
   en vez de una convocatoria/postulación abierta.
 - Es una guía, artículo de opinión, ranking, resumen de noticias sin convocatoria vigente propia,
-  o una oferta para profesionales con experiencia.
-- Es una práctica o puesto en carreras/áreas ajenas a minería/ingeniería (marketing, comunicaciones,
-  logística, recursos humanos, contabilidad, prevención de riesgos, geología, etc.) sin relación con
-  ingeniería en minas o con un programa de aprendices/trainee operativo en minería.
-- Es un puesto de supervisión/jefatura (ej.: "supervisor de prácticas operacionales"), no una práctica.
-- No hay información suficiente de que sea una oportunidad abierta y atingente.
+  o una oferta para profesionales con experiencia o jefaturas/supervisión.
+- No hay información suficiente de que sea una oportunidad abierta y atingente al perfil.
 
 Responde SOLO un objeto JSON válido, sin markdown, con esta forma:
 {"relevante": true|false, "tipo": "practica"|"aprendiz"|"ninguno",
@@ -919,6 +1055,7 @@ def process(args: argparse.Namespace) -> int:
         "computrabajo_max_details": os.getenv("COMPUTRABAJO_MAX_DETAILS", "8"),
         "linkedin_max_details": os.getenv("LINKEDIN_MAX_DETAILS", "8"),
         "trabajando_max_details": os.getenv("TRABAJANDO_MAX_DETAILS", "8"),
+        "trabajaenmineria_max_details": os.getenv("TRABAJAENMINERIA_MAX_DETAILS", "8"),
     }
 
     sent = 0
