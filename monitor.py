@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """
-Monitor multi-fuente de oportunidades mineras (prácticas, memorias, aprendiz,
-trainee y empleos sin experiencia) → Telegram.
+Monitor multi-fuente de TRABAJO DE ENTRADA en minería (aprendiz, trainee,
+junior, graduados, primer empleo y sin experiencia) para el perfil de
+Ingeniería Civil en Minas → Telegram.
 
-Revisa Chile País Minero, ConTuTalento, Conecta CEIM, Portal Minero,
-TrabajaEnMineria (incluye Chiletrabajos y portales de empresas), Computrabajo,
-Laborum, Trabajando.com y LinkedIn. Cada fuente está aislada: si una falla, las
-demás siguen funcionando.
+Desde el 2026-12-31 el usuario ya tiene práctica, así que las búsquedas y
+alertas de PRÁCTICA/MEMORIA están desactivadas: el monitor solo avisa de
+oportunidades de trabajo junior/aprendiz/trainee orientadas a ingeniería de
+minas (cualquier área de la minería).
 
-Criterios:
-  - Práctica profesional / memoria para Ingeniería Civil en Minas (o carreras
-    de ingeniería en minas / ingeniería vinculada a minería), o programas
-    genéricos de prácticas y memorias en minería.
-  - Aprendiz / trainee / sin experiencia / programa de graduados en minería.
+Revisa Chile País Minero, Portal Minero, TrabajaEnMineria, Chiletrabajos,
+FirstJob, Bolsa Nacional de Empleo (BNE), Computrabajo, Laborum,
+Trabajando.com, LinkedIn, ConTuTalento y Conecta CEIM. Cada fuente está
+aislada: si una falla, las demás siguen funcionando.
+
+Criterio:
+  - Aprendiz / trainee / junior / programa de graduados / primer empleo /
+    sin experiencia en minería para un perfil de ingeniería (idealmente
+    Ingeniería Civil en Minas). Se excluyen roles operativos/técnicos y otras
+    carreras, salvo que el aviso incluya también la carrera de minas.
 
 Uso:
   python monitor.py                 # revisión normal
@@ -66,6 +72,13 @@ FIRST_RUN_ALERT_DAYS = int(os.getenv("FIRST_RUN_ALERT_DAYS", "7"))
 KEEP_SEEN = 15000
 KEEP_ALERT_FINGERPRINTS = 8000
 STATE_VERSION = 2
+
+# Fuentes nuevas cuyo PRIMER barrido sí se revisa y alerta (a diferencia de la
+# siembra silenciosa habitual para fuentes agregadas a un monitor con estado).
+# Así el usuario recibe las ofertas de entrada vigentes al estrenar la fuente.
+# Tras la primera corrida quedan en initialized_sources y el conjunto ya no
+# cambia el comportamiento.
+CATCHUP_SOURCES = {"chiletrabajos", "firstjob", "bne"}
 
 
 def load_dotenv(path: Path) -> None:
@@ -200,7 +213,8 @@ ENTRY_PROGRAM_STRONG_RE = re.compile(
     r")\b"
 )
 # Señales de entrada que solo se aceptan en el título de avisos de bolsas de trabajo.
-LISTING_TITLE_ENTRY_RE = re.compile(r"\bjunior\b|\bgraduate\b|\bintern(?:ship)?s?\b")
+# Ojo: "intern/internship" se considera práctica y el usuario desactivó esas alertas.
+LISTING_TITLE_ENTRY_RE = re.compile(r"\bjunior\b|\bgraduate\b")
 
 
 MINING_CAREER_RE = re.compile(
@@ -487,7 +501,7 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
     }
 
     if not (practice_signal or entry_signal):
-        out["motivo"] = "sin señal de práctica ni de aprendiz/trainee/sin experiencia"
+        out["motivo"] = "sin señal de aprendiz/trainee/junior ni de práctica/memoria"
         return out
     if not mining_context:
         out["motivo"] = "sin contexto minero"
@@ -508,42 +522,34 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
     else:
         opening = True
 
-    # Práctica/memoria: exige mención explícita a la carrera minera, o un
-    # programa de prácticas/memorias en contexto minero que no pida otra
-    # carrera (p. ej. Codelco/CMP "prácticas y memorias 2027"). Un aviso que
-    # lista carreras ajenas sin incluir Minas se descarta.
-    practice_career_ok = (
-        career
-        or generic_careers
-        or (
-            (practice_program or (pure_context and engineering_head))
-            and mining_context
-            and not other_study
-        )
-    )
-    if practice_signal and practice_career_ok and opening:
-        out.update(relevante=True, tipo="practica", motivo="práctica/memoria + perfil minero")
-        return out
-
-    # Entrada (aprendiz/trainee/junior/sin experiencia): debe apuntar al perfil
-    # de ingeniero en minas (carrera mencionada, o perfil de ingeniería sin
-    # carreras ajenas). No basta "sin experiencia" + minería: guardias,
-    # operadores, mantenedores, aprendices técnicos y otras carreras no aplican.
+    # El usuario ya encontró práctica: las convocatorias de PRÁCTICA/MEMORIA
+    # ya NO generan alerta (sus señales se siguen calculando para el log y para
+    # no perder avisos mixtos, pero la única salida relevante es la de ENTRADA).
+    #
+    # Entrada (aprendiz/trainee/junior/graduado/sin experiencia): debe apuntar
+    # al perfil de ingeniero en minas (carrera mencionada, o perfil de
+    # ingeniería sin carreras ajenas). No basta "sin experiencia" + minería:
+    # guardias, operadores, mantenedores, aprendices técnicos y otras carreras
+    # no aplican.
     entry_profile_ok = (
         career
         or generic_careers
         or (engineering_head and not other_study)
     )
     if entry_signal and mining_context and opening and entry_profile_ok:
-        out.update(relevante=True, tipo="aprendiz", motivo="aprendiz/trainee/sin experiencia en minería")
+        out.update(
+            relevante=True,
+            tipo="aprendiz",
+            motivo="aprendiz/trainee/junior para perfil de ingeniería en minas",
+        )
         return out
 
     if not opening:
         out["motivo"] = "parece noticia o artículo sin convocatoria abierta"
     elif entry_signal and mining_context and not entry_profile_ok:
         out["motivo"] = "aprendiz/trainee/junior no orientado a ingeniería en minas"
-    elif practice_signal and not practice_career_ok:
-        out["motivo"] = "práctica/memoria sin mención a ingeniería en minas"
+    elif practice_signal and not entry_signal:
+        out["motivo"] = "práctica/memoria desactivada (solo aprendiz/trainee/junior)"
     else:
         out["motivo"] = "no cumple criterios"
     return out
@@ -553,46 +559,43 @@ def deterministic_decision(post: Dict[str, Any]) -> Dict[str, Any]:
 # Clasificación opcional con Gemini
 # --------------------------------------------------------------------------
 
-GEMINI_PROMPT = """Eres un filtro para un estudiante/egresado de Ingeniería Civil en Minas / Ingeniero de Minas en Chile.
-Recibirás una publicación de empleabilidad de Chile País Minero o un aviso de una bolsa de trabajo/portal de empleo (minería y empresas proveedoras).
+GEMINI_PROMPT = """Eres un filtro de TRABAJO JUNIOR para un egresado de Ingeniería Civil en Minas / Ingeniero de Minas en Chile.
+Recibirás una publicación de empleabilidad de un medio minero o un aviso de una bolsa de trabajo/portal de empleo.
 
-REGLA DE ORO: el usuario quiere trabajar en CUALQUIER ÁREA de la minería, pero el puesto debe ser para un
-ingeniero civil de minas (o ingeniero de minas / ingeniería de minas). No bastan "minería" o "sin experiencia":
-el aviso debe estar dirigido a ese perfil de ingeniería.
+NO BUSCAMOS PRÁCTICAS NI MEMORIAS: el usuario ya encontró práctica. Cualquier aviso de práctica
+profesional, practicante, memoria de título o internship debe marcarse relevante=false (tipo "ninguno"),
+aunque sea de Ingeniería en Minas.
 
-Decide si es una OPORTUNIDAD ABIERTA relevante, de uno de estos tipos:
+REGLA DE ORO: el usuario quiere su PRIMER TRABAJO en CUALQUIER ÁREA de la minería, en un puesto de
+INGENIERÍA (idealmente Ingeniería Civil en Minas). No bastan "minería", "aprendiz" o "sin experiencia":
+el aviso debe ser un puesto o programa de ENTRADA para un perfil de ingeniería.
 
-1. "practica": convocatoria de práctica profesional, práctica, práctica pagada, práctica de verano/invierno,
-   memoria de título, practicantes o memoristas, donde la carrera de Ingeniería (Civil) en Minas esté
-   explícitamente incluida (aunque la lista incluya además mecánica, eléctrica, industrial, metalurgia, etc.),
-   o un programa genérico de "prácticas y memorias" de una empresa minera que no excluya ni esté dirigido
-   solo a otras carreras/roles.
-2. "aprendiz": puesto inicial junior/trainee/programa de graduados/jóvenes profesionales o "sin experiencia"
-   orientado a ingeniería (idealmente Ingeniería en Minas) en una empresa minera, de ingeniería minera o
-   proveedora. Un programa genérico de aprendices de planta u operadores NO cuenta.
+Único tipo relevante: "aprendiz": puesto inicial aprendiz, trainee, junior, programa de graduados /
+graduate program, jóvenes profesionales, primer empleo o "sin experiencia", orientado a ingeniería
+(idealmente Ingeniería en Minas) en una empresa minera, de ingeniería/minería o proveedora del sector.
+Un programa genérico de aprendices de planta, operadores o técnicos NO cuenta.
 
 Marca relevante=false si:
+- Es práctica profesional, memoria, practicante, memorista o internship (búsqueda desactivada).
 - El puesto es operativo, técnico, de servicio u oficio, aunque mencione minería o "sin experiencia":
   guardia/vigilante/seguridad, operador, mantenedor/mecánico, técnico, muestreador, chofer/conductor,
   ayudante/auxiliar/peon, aseo, soldador, albañil, gasfiter, carpintero, bodeguero, etc.
-- Es una práctica o puesto de otra carrera/área (recursos humanos, formación corporativa/capacitación,
-  marketing, comunicaciones, contabilidad/finanzas, administración, logística/compras, prevención de
-  riesgos, geología, metalurgia, ambiente, datos/analítica/software, derecho, psicología, etc.), de otra
+- Es un puesto de otra carrera/área (recursos humanos, formación/capacitación, marketing, ventas,
+  comunicaciones, contabilidad/finanzas, administración, logística/compras, prevención de riesgos,
+  geología, metalurgia, ambiente, datos/analítica/software, derecho, psicología, etc.) o de otra
   ingeniería (mecánica, eléctrica, electrónica, industrial, química, civil obras, estructural, hidráulica,
-  geotecnia, automatización, telecomunicaciones...) o de un programa de aprendices/trainee operativo,
-  SALVO que el aviso incluya también explícitamente la carrera de Ingeniería (Civil) en Minas.
+  geotecnia, automatización, telecomunicaciones...), SALVO que el aviso incluya también explícitamente
+  la carrera de Ingeniería (Civil) en Minas.
 - Es una consultora/empresa genérica que lista "ingeniería civil (industrial, minas, mecánica...)" sin
   contexto minero propio: la palabra "minas" en una lista de carreras no basta si el aviso no es de minería.
-- Es una noticia sobre personas que YA ingresaron, ya fueron seleccionadas, ya terminaron su práctica o
-  ya se capacitaron ("incorpora a X aprendices", "recibe nueva generación", "inicia entrenamiento"),
-  en vez de una convocatoria/postulación abierta.
-- Es una guía, artículo de opinión, ranking, resumen de noticias sin convocatoria vigente propia,
-  o una oferta para profesionales con experiencia o jefaturas/supervisión.
+- Es una noticia sobre personas que YA ingresaron o fueron seleccionadas, en vez de una convocatoria abierta.
+- Es una guía, artículo, ranking, resumen de noticias, o una oferta para profesionales con experiencia
+  o jefaturas/supervisión.
 - No hay información suficiente de que sea una oportunidad abierta y atingente al perfil.
 
 Responde SOLO un objeto JSON válido, sin markdown, con esta forma:
-{"relevante": true|false, "tipo": "practica"|"aprendiz"|"ninguno",
- "resumen": "máximo 2 frases en español: empresa, programa/cargo, requisito clave y plazo de postulación si aparece",
+{"relevante": true|false, "tipo": "aprendiz"|"ninguno",
+ "resumen": "máximo 2 frases en español: empresa, programa/cargo, requisito clave y plazo si aparece",
  "motivo": "breve justificación"}
 Si relevant=false, usa tipo "ninguno" y resumen ""."""
 
@@ -687,8 +690,8 @@ def parse_gmt(value: str) -> Optional[datetime]:
 
 TG_API = "https://api.telegram.org/bot{token}/{method}"
 TYPE_LABEL = {
-    "practica": "🎓 Práctica profesional / memoria",
-    "aprendiz": "🧑‍🏭 Aprendiz / trainee / sin experiencia",
+    "practica": "🎓 Práctica / memoria (desactivado)",
+    "aprendiz": "🧑‍🏭 Trabajo aprendiz / trainee / junior",
 }
 
 
@@ -1010,9 +1013,10 @@ def process(args: argparse.Namespace) -> int:
             return 1
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         ok_text = (
-            "✅ <b>Prueba del monitor de oportunidades mineras</b>\n\n"
-            "Si recibes este mensaje, las alertas de prácticas, memorias, aprendizajes y "
-            "empleos sin experiencia en minería llegarán a este chat.\n"
+            "✅ <b>Prueba del monitor de trabajo junior en minería</b>\n\n"
+            "Si recibes este mensaje, las alertas de trabajo aprendiz/trainee/junior "
+            "para ingeniería de minas llegarán a este chat.\n"
+            "(Las alertas de práctica y memoria están desactivadas.)\n"
             f"🕒 {now}"
         )
         try:
@@ -1056,6 +1060,11 @@ def process(args: argparse.Namespace) -> int:
         "linkedin_max_details": os.getenv("LINKEDIN_MAX_DETAILS", "8"),
         "trabajando_max_details": os.getenv("TRABAJANDO_MAX_DETAILS", "8"),
         "trabajaenmineria_max_details": os.getenv("TRABAJAENMINERIA_MAX_DETAILS", "8"),
+        "chiletrabajos_max_details": os.getenv("CHILETRABAJOS_MAX_DETAILS", "8"),
+        "firstjob_max_details": os.getenv("FIRSTJOB_MAX_DETAILS", "12"),
+        "chiletrabajos_pages": os.getenv("CHILETRABAJOS_PAGES", "2"),
+        "firstjob_pages": os.getenv("FIRSTJOB_PAGES", "2"),
+        "bne_pages": os.getenv("BNE_PAGES", "2"),
     }
 
     sent = 0
@@ -1073,9 +1082,15 @@ def process(args: argparse.Namespace) -> int:
         sid = source["id"]
         name = source["name"]
         source_initialized = sid in initialized
-        # Fuente nueva en un monitor que ya tiene estado: se siembra (marca visto
-        # sin alertar) para evitar una avalancha de avisos atrasados.
-        seeding = bool(args.reseed) or ((not source_initialized) and not global_first_run)
+        # Fuente nueva en un monitor que ya tiene estado: por defecto se siembra
+        # (marca visto sin alertar) para evitar una avalancha de avisos atrasados.
+        # Las fuentes en CATCHUP_SOURCES sí revisan su primera carga (el usuario
+        # pidió explícitamente más fuentes y oportunidades vigentes).
+        seeding = bool(args.reseed) or (
+            (not source_initialized)
+            and not global_first_run
+            and sid not in CATCHUP_SOURCES
+        )
 
         try:
             sess = build_http_session(retries=2, retry_403=bool(source.get("retry_403")))
@@ -1145,6 +1160,15 @@ def process(args: argparse.Namespace) -> int:
                     "tipo": decision["tipo"],
                     "resumen": (item.get("excerpt") or item.get("content") or "")[:400],
                     "motivo": decision["motivo"],
+                }
+            # Regla dura: el usuario ya tiene práctica, así que NUNCA se alerta
+            # una práctica/memoria aunque Gemini la marque relevante.
+            if final.get("relevante") and final.get("tipo") != "aprendiz":
+                final = {
+                    "relevante": False,
+                    "tipo": "ninguno",
+                    "resumen": "",
+                    "motivo": "práctica/memoria desactivada: solo aprendiz/trainee/junior",
                 }
             log(
                 f"· [{sid}:{item['id']}] {'MATCH' if final['relevante'] else 'no'} "
@@ -1222,10 +1246,11 @@ def process(args: argparse.Namespace) -> int:
                 send_telegram_message(
                     token,
                     chat_id,
-                    "🟢 <b>Monitor de oportunidades mineras activo</b>\n\n"
-                    f"Revisaré varias veces por hora {len(SOURCES)} fuentes (Chile País Minero, portales de empleo y "
-                    "empresas mineras) y te avisaré cuando publiquen prácticas o memorias para "
-                    "ingeniería en minas, o trabajos de aprendiz/trainee/sin experiencia en minería.\n"
+                    "🟢 <b>Monitor de trabajo junior en minería activo</b>\n\n"
+                    f"Revisaré varias veces por hora {len(SOURCES)} fuentes (portales de empleo, bolsas públicas y "
+                    "medios mineros) y te avisaré cuando aparezcan trabajos de aprendiz, trainee, "
+                    "junior, graduados o sin experiencia para el perfil de ingeniería civil de minas.\n"
+                    "Las prácticas y memorias ya no se monitorean.\n"
                     f"⚠️ Revisión inicial: solo se alertan publicaciones de los últimos {FIRST_RUN_ALERT_DAYS} días.",
                 )
                 state["startup_notified"] = True
@@ -1250,7 +1275,7 @@ def process(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Monitor multi-fuente de oportunidades mineras (prácticas/aprendiz) → Telegram"
+        description="Monitor multi-fuente de trabajo aprendiz/trainee/junior en minería → Telegram"
     )
     p.add_argument("--dry-run", action="store_true", help="no envía alertas ni guarda estado")
     p.add_argument("--test", action="store_true", help="envía un mensaje de prueba a Telegram")

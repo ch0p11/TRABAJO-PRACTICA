@@ -1,25 +1,27 @@
-# Monitor de oportunidades mineras → Telegram
+# Monitor de trabajo junior en minería → Telegram
 
-Revisa varias veces por hora **9 fuentes de empleo y portales mineros** y envía una alerta a
-Telegram cuando aparece un aviso nuevo y relevante para un estudiante o egresado de
-**Ingeniería Civil en Minas / Ingeniería de Minas / Ingeniería Civil en Minas** en Chile:
+Revisa varias veces por hora **12 fuentes de empleo, bolsas públicas y medios mineros** y
+envía una alerta a Telegram cuando aparece un aviso nuevo de **trabajo de entrada**
+(aprendiz, trainee, junior, programa de graduados, primer empleo o sin experiencia)
+relevante para un egresado de **Ingeniería Civil en Minas / Ingeniería de Minas** en Chile.
 
-- 🎓 **Práctica profesional / memoria / practicante / memorista** para el perfil de
-  **Ingeniería Civil en Minas / Ingeniería de Minas** (o programas genéricos de prácticas y
-  memorias de empresas mineras que no nombran otra carrera excluyente).
-- 🧑‍🏭 **Aprendiz / trainee / junior / programa de graduados / sin experiencia** solo cuando
-  el aviso apunta a un **puesto de ingeniería en minería** (carrera de minas explícita o
-  perfil de ingeniería sin otra carrera excluyente).
+> 📌 **Desde el 31 de diciembre de 2026 el monitor ya no busca prácticas ni memorias**: el
+> usuario ya encontró su práctica. Las alertas de práctica profesional, practicante, memoria
+> o internship están desactivadas (la clasificación las descarta aunque sean de minas).
+
+- 🧑‍🏭 **Aprendiz / trainee / junior / programa de graduados / primer empleo / sin experiencia**
+  solo cuando el aviso apunta a un **puesto de ingeniería en minería** (carrera de minas
+  explícita o perfil de ingeniería sin otra carrera excluyente).
 
 La regla de fondo es: **cualquier área de la minería, pero el puesto debe ser para un
 ingeniero civil de minas**. Por eso, aunque el aviso mencione minería, se descartan guardias
 y vigilantes, operadores, mantenedores, técnicos, choferes, ayudantes, oficios, personal de
-aseo, RRHH/capacitación, analistas de datos, prevención, logística y prácticas de otras
+aseo, RRHH/capacitación, analistas de datos, prevención, logística y puestos de otras
 ingenierías (mecánica, eléctrica, industrial, química, geología, metalurgia, etc.), salvo que
 el propio aviso incluya también la carrera de Ingeniería (Civil) en Minas.
 
 El sesgo es **precisión primero**: se descartan noticias de personas ya contratadas, cargos
-con experiencia o jefaturas, prácticas de carreras ajenas y artículos o guías. Las listas de
+con experiencia o jefaturas y artículos o guías. Las listas de
 carreras se leen en el texto completo del aviso (muchas convocatorias las publican solo en el
 cuerpo o en el detalle), y una mención explícita a la carrera de minas tiene prioridad sobre
 las demás carreras de una lista.
@@ -33,13 +35,16 @@ con pocos minutos de atraso. También se puede lanzar a mano.
 
 | Fuente | Tipo | Qué aporta |
 |---|---|---|
-| Chile País Minero | API pública de WordPress | Noticias y convocatorias de empleabilidad minera |
+| Chile País Minero | API pública de WordPress | Noticias y convocatorias de empleabilidad minera (solo se alertan entradas junior/trainee) |
 | Portal Minero | API pública con token embebido | Ofertas laborales del portal |
-| TrabajaEnMineria | Agregador JSON | Avisos de Chiletrabajos y portales de empresas mineras |
-| Computrabajo | HTML + detalle JSON-LD | Prácticas, minería, trainee, aprendiz, sin experiencia |
-| Laborum | API interna pública | Prácticas y trabajos sin experiencia (minería y general) |
-| Trabajando.com | HTML + API de detalle | Prácticas, minería y sin experiencia |
-| LinkedIn | Búsqueda pública de invitados | Prácticas y puestos junior/trainee en Chile |
+| TrabajaEnMineria | Agregador JSON + detalle JSON-LD | Avisos de Chiletrabajos y portales de empresas mineras |
+| Chiletrabajos | Búsqueda HTML + detalle JSON-LD | Trainee/aprendiz/graduado/junior en Chile (búsqueda directa) |
+| Computrabajo | HTML + detalle JSON-LD | Minería, trainee, aprendiz, junior y sin experiencia |
+| Laborum | API interna pública | Trabajos trainee/aprendiz/junior/sin experiencia (minería y general) |
+| Trabajando.com | HTML + API de detalle | Minería y sin experiencia |
+| LinkedIn | Búsqueda pública de invitados | Puestos junior/trainee en Chile |
+| FirstJob | Portal SSR de primer empleo | Trainee, aprendiz, junior y primeros trabajos |
+| Bolsa Nacional de Empleo (BNE) | API pública del Estado | Ofertas de la BNE (incluye avisos de otros portales) |
 | ConTuTalento | WordPress (CPT laboral) | Avisos de empleabilidad minera |
 | Conecta CEIM | WordPress (CPT job-listings) | Ofertas del Centro de Entrenamiento Industrial y Minero |
 
@@ -101,7 +106,9 @@ monitor-empleabilidad/
    - Opcional: en **Settings → Secrets and variables → Actions → Variables** puedes definir
      `GEMINI_MODEL` y los topes de páginas de detalle por corrida:
      `COMPUTRABAJO_MAX_DETAILS`, `LINKEDIN_MAX_DETAILS`, `TRABAJANDO_MAX_DETAILS`,
-     `TRABAJAENMINERIA_MAX_DETAILS` (por defecto 8).
+     `TRABAJAENMINERIA_MAX_DETAILS`, `CHILETRABAJOS_MAX_DETAILS`,
+     `FIRSTJOB_MAX_DETAILS` y las páginas de listado `CHILETRABAJOS_PAGES`,
+     `FIRSTJOB_PAGES`, `BNE_PAGES` (por defecto 2; detalles 8-12).
 
 3. Verifica los permisos del workflow: **Settings → Actions → General → Workflow permissions**
    debe estar en **Read and write permissions** (el workflow commitea `state/seen.json` para
@@ -134,23 +141,33 @@ temporal y usa `--dry-run` (por ejemplo en PowerShell:
 ## Cómo funciona
 
 - **Obtención (`sources.py`):** cada fuente devuelve avisos normalizados (id, título, empresa,
-  ubicación, texto, fechas, enlace) y omite los ya vistos. En cuatro fuentes (Computrabajo,
-  Trabajando.com, LinkedIn y los avisos externos de TrabajaEnMineria) se consulta la página de
-  detalle solo a unos pocos candidatos por corrida (tope configurable, por defecto 8) para
-  leer la descripción completa o el JSON-LD `JobPosting`; se priorizan los que tienen pinta
-  minera. LinkedIn espacia las consultas y se detiene si responde `429`.
-- **Prefiltro y clasificación determinista (`monitor.py`):** detecta señales de práctica o
-  memoria (incluidos programas genéricos “prácticas y memorias” en minería) o de
-  aprendiz/trainee/sin experiencia/graduados; exige contexto minero y perfil de ingeniería de
-  minas. El contexto minero real (minería, faena, cobre, empresas mineras…) es distinto de la
-  palabra “minas” dentro de una lista de carreras: una consultora genérica que lista
-  “ingeniería civil (industrial, minas, mecánica…)” no cuenta como aviso minero, mientras que
-  una empresa minera con esa misma lista sí. Se descartan falsos positivos típicos (“mejores
-  prácticas”, “prácticas operacionales/ambientales”, cargos que coordinan prácticas, avisos
-  “Junior / Senior”, guardias, operadores, técnicos y títulos de carreras ajenas). Proveedores
-  de equipos (Finning, Komatsu, Weir, Metso, Sandvik, Epiroc) no aportan contexto minero por
-  sí solos: sus programas suelen ser de mecánica/industrial, y un puesto real de ingeniería en
-  minas en esas empresas entra por la mención explícita de la carrera.
+  ubicación, texto, fechas, enlace) y omite los ya vistos. En varias fuentes (Computrabajo,
+  Trabajando.com, LinkedIn, TrabajaEnMineria, Chiletrabajos y FirstJob) se consulta la página
+  de detalle solo a unos pocos candidatos por corrida (tope configurable, por defecto 8-12)
+  para leer la descripción completa, el JSON-LD `JobPosting` o el texto de la ficha; se
+  priorizan los que tienen pinta minera. LinkedIn espacia las consultas y se detiene si
+  responde `429`. La BNE usa su API JSON pública (`/api/ofertas/busqueda`) y no necesita
+  detalle.
+- **Solo trabajo de entrada:** las búsquedas de práctica/memoria se quitaron de los
+  adaptadores (slugs/queries) y la clasificación nunca devuelve `tipo="practica"` relevante:
+  aunque un aviso de práctica sea de Ingeniería en Minas, se registra como “práctica/memoria
+  desactivada” y no alerta.
+- **Prefiltro y clasificación determinista (`monitor.py`):** detecta señales de
+  aprendiz/trainee/junior/graduados/primer empleo/sin experiencia; exige contexto minero y
+  perfil de ingeniería de minas. El contexto minero real (minería, faena, cobre, empresas
+  mineras…) es distinto de la palabra “minas” dentro de una lista de carreras: una consultora
+  genérica que lista “ingeniería civil (industrial, minas, mecánica…)” no cuenta como aviso
+  minero, mientras que una empresa minera con esa misma lista sí. Se descartan falsos
+  positivos típicos (avisos “Junior / Senior”, guardias, operadores, técnicos y títulos de
+  carreras ajenas). Proveedores de equipos (Finning, Komatsu, Weir, Metso, Sandvik, Epiroc) no
+  aportan contexto minero por sí solos: sus programas suelen ser de mecánica/industrial, y un
+  puesto real de ingeniería en minas en esas empresas entra por la mención explícita de la
+  carrera.
+- **Estreno de fuentes nuevas:** cuando se agrega una fuente a un monitor que ya tiene estado,
+  por defecto sus avisos actuales se siembran sin alertar. Las fuentes nuevas de esta versión
+  (`chiletrabajos`, `firstjob`, `bne`, ver `CATCHUP_SOURCES`) sí revisan su primera carga para
+  que el usuario reciba las ofertas de entrada vigentes; después quedan marcadas como
+  inicializadas y se comportan como el resto.
 - **Gemini (opcional):** solo los candidatos que pasan el prefiltro se envían a Gemini. Si
   Gemini responde `relevante=false`, se descarta; si Gemini falla, se usa la regla
   determinista.

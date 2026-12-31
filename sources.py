@@ -133,6 +133,20 @@ def _parse_datetime_flexible(value: Any) -> Optional[datetime]:
             return dt
         except ValueError:
             pass
+    # Fecha larga en español: "29 de Diciembre de 2026" (Chiletrabajos).
+    m_es = re.search(r"(\d{1,2})\s+de\s+([A-Za-záéíóúñ]+)\s+(?:de|del?)\s+(\d{4})", s, re.I)
+    if m_es:
+        meses_es = {
+            "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+            "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
+            "noviembre": 11, "diciembre": 12,
+        }
+        mes = meses_es.get(fold(m_es.group(2)))
+        if mes:
+            try:
+                return datetime(int(m_es.group(3)), mes, int(m_es.group(1)))
+            except ValueError:
+                pass
     # Formatos con día primero (dd-mm-yyyy / dd/mm/yyyy)
     for fmt in (
         "%d-%m-%Y %H:%M:%S",
@@ -742,8 +756,8 @@ def fetch_trabajaenmineria(
 # --------------------------------------------------------------------------
 
 _ENTRY_LOCAL_RE = re.compile(
-    r"practic|memor|trainee|aprendiz|sin experiencia|graduad|primer empleo|"
-    r"recien|junior|entry[ -]?level|internship|intern\b|graduate"
+    r"trainee|aprendiz|aprendices|sin experiencia|graduad|primer empleo|"
+    r"recien|junior|entry[ -]?level|graduate"
 )
 # Carrera minera explícita en el título (permite leer el detalle aunque haya
 # palabras de otras áreas, p. ej. "Ingeniero de Permisos Junior (Ingeniero Civil en minas)").
@@ -880,6 +894,17 @@ def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict
     if not description:
         return None
     out["description"] = description
+    title = clean_html(obj.get("title"))
+    if not title:
+        h1 = soup.find("h1")
+        if h1:
+            title = clean_html(h1.get_text(" ", strip=True))
+    if not title:
+        og = soup.find("meta", property="og:title")
+        if og and og.get("content"):
+            title = re.sub(r"\s*[|\-–—]\s*Chiletrabajos\s*$", "", clean_html(og["content"]), flags=re.I)
+    if title:
+        out["title"] = title
     org = obj.get("hiringOrganization")
     if isinstance(org, dict):
         name = clean_html(org.get("name"))
@@ -923,13 +948,14 @@ def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Di
 def fetch_computrabajo(
     sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
 ) -> List[Dict[str, Any]]:
+    # Sin slugs de práctica/memoria: el monitor solo busca trabajo de entrada
+    # (aprendiz/trainee/junior/sin experiencia) desde el 2026-12-31.
     slugs = [
-        "trabajo-de-practica-profesional",
-        "trabajo-de-practicas-profesionales",
         "trabajo-de-mineria",
         "trabajo-de-ingeniero-civil-en-minas",
         "trabajo-de-trainee",
         "trabajo-de-aprendiz",
+        "trabajo-de-junior",
         "trabajo-de-sin-experiencia",
     ]
     base = "https://cl.computrabajo.com/"
@@ -1073,19 +1099,18 @@ def fetch_laborum(
 ) -> List[Dict[str, Any]]:
     api_url = "https://www.laborum.cl/api/avisos/searchV2"
     area = "mineria-petroleo-y-gas"
+    # Solo trabajo de entrada; las búsquedas de práctica/memoria se quitaron
+    # porque el usuario ya encontró práctica (2026-12-31).
     requests_spec: List[Tuple[str, List[Dict[str, str]], int]] = [
-        ("", [{"id": "area", "value": area}], 30),
-        ("practica", [{"id": "area", "value": area}], 30),
-        ("practicante", [{"id": "area", "value": area}], 20),
         ("trainee", [{"id": "area", "value": area}], 30),
         ("aprendiz", [{"id": "area", "value": area}], 30),
+        ("junior", [{"id": "area", "value": area}], 30),
         ("sin experiencia", [{"id": "area", "value": area}], 30),
-        ("practica profesional", [], 50),
-        ("practicante", [], 30),
-        ("memoria", [], 20),
         ("trainee", [], 30),
         ("aprendiz", [], 20),
+        ("junior", [], 30),
         ("graduados", [], 20),
+        ("primer empleo", [], 20),
     ]
     headers = {
         "Accept": "application/json, text/plain, */*",
@@ -1302,7 +1327,8 @@ def _trabajando_location(data: Dict[str, Any]) -> str:
 def fetch_trabajando(
     sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
 ) -> List[Dict[str, Any]]:
-    landings = ["practica-profesional", "mineria", "sin-experiencia"]
+    # Sin landing de práctica profesional (búsqueda desactivada).
+    landings = ["mineria", "sin-experiencia"]
     items_by_id: Dict[str, Dict[str, Any]] = {}
     ok = 0
     errors: List[str] = []
@@ -1442,15 +1468,17 @@ def _fetch_linkedin_detail(
 def fetch_linkedin(
     sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
 ) -> List[Dict[str, Any]]:
+    # Solo trabajo de entrada (sin prácticas/memorias).
     queries = [
-        "practica profesional mineria",
-        "practica profesional ingeniero civil en minas",
-        "practica profesional ingenieria civil en minas",
         "trainee mineria",
+        "trainee ingenieria minas",
         "aprendiz mineria",
+        "junior mineria",
         "sin experiencia mineria",
+        "graduados mineria programa",
         "ingeniero civil en minas junior",
         "ingeniero de minas junior",
+        "primer empleo ingeniero minas",
     ]
     base = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
     cards: Dict[str, Dict[str, Any]] = {}
@@ -1568,6 +1596,389 @@ def fetch_linkedin(
 
 
 # --------------------------------------------------------------------------
+# 10) Chiletrabajos (búsqueda HTML directa; detalle JSON-LD para candidatos)
+# --------------------------------------------------------------------------
+
+# Palabras de entrada en búsqueda simple (el buscador trata las frases largas
+# como coincidencia exacta y suelen dar 0 resultados; por eso una palabra).
+_CHILETRABAJOS_QUERIES = ["trainee", "aprendiz", "graduado", "junior"]
+_CHILETRABAJOS_PAGE_SIZE = 30
+
+
+def _chiletrabajos_card(card: Any) -> Optional[Dict[str, Any]]:
+    a = card.select_one("h2.title a[href]") or card.find("a", href=re.compile(r"/trabajo/"))
+    if not a or not a.get("href"):
+        return None
+    link = a["href"].strip()
+    if link.startswith("/"):
+        link = "https://www.chiletrabajos.cl" + link
+    m_id = re.search(r"-(\d{5,})(?:$|[/?#])", link)
+    jid = m_id.group(1) if m_id else hashlib.sha1(link.encode("utf-8", errors="replace")).hexdigest()[:16]
+    title = clean_html(a.get_text(" ", strip=True))
+    if not title:
+        return None
+
+    company = ""
+    location = ""
+    metas = card.select("h3.meta")
+    if metas:
+        meta0 = metas[0]
+        loc_a = meta0.select_one("a[href*='/ciudad/']")
+        if loc_a:
+            location = clean_html(loc_a.get_text(" ", strip=True))
+        company = clean_html(meta0.get_text(" ", strip=True))
+        if location:
+            company = company.replace(location, " ")
+        company = re.sub(r"[,\-–]\s*$", "", company).strip(" ,-–")
+
+    date_local, date_gmt = _now_fields()
+    for meta in metas[1:]:
+        dt = _parse_datetime_flexible(meta.get_text(" ", strip=True))
+        if dt is not None:
+            date_local, date_gmt = _fields_from_local(dt)
+            break
+
+    desc_el = card.select_one("p.description")
+    excerpt = clean_html(desc_el.get_text(" ", strip=True)) if desc_el else ""
+    return {
+        "id": jid,
+        "title": title,
+        "company": company,
+        "location": location,
+        "link": link.split("#", 1)[0],
+        "date_local": date_local,
+        "date_gmt": date_gmt,
+        "excerpt": excerpt,
+    }
+
+
+def fetch_chiletrabajos(
+    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    max_pages = max(1, int(config.get("chiletrabajos_pages") or os.getenv("CHILETRABAJOS_PAGES", "2")))
+    cards: Dict[str, Dict[str, Any]] = {}
+    ok_calls = 0
+    last_error = ""
+
+    for query in _CHILETRABAJOS_QUERIES:
+        for page in range(max_pages):
+            offset = page * _CHILETRABAJOS_PAGE_SIZE
+            url = "https://www.chiletrabajos.cl/encuentra-un-empleo"
+            if offset:
+                url = f"{url}/{offset}"
+            try:
+                resp = _get(
+                    sess,
+                    url,
+                    params={"2": query, "f": "2"},  # f=2 ordena por fecha
+                    timeout=25,
+                )
+            except SourceError as exc:
+                last_error = str(exc)
+                break
+            if resp.status_code >= 400:
+                last_error = f"HTTP {resp.status_code} en Chiletrabajos q={query}"
+                break
+            ok_calls += 1
+            soup = BeautifulSoup(resp.text, "html.parser")
+            page_cards = [c for c in (_chiletrabajos_card(el) for el in soup.select("div.job-item")) if c]
+            if not page_cards:
+                break
+            new_in_page = 0
+            for c in page_cards:
+                if c["id"] in cards or c["id"] in known_ids:
+                    continue
+                cards[c["id"]] = c
+                new_in_page += 1
+            # Página completamente conocida: no hace falta seguir paginando.
+            if new_in_page == 0:
+                break
+
+    if ok_calls == 0:
+        raise SourceError(last_error or "no se pudo consultar Chiletrabajos")
+
+    items: List[Dict[str, Any]] = []
+    for c in cards.values():
+        if _is_foreign_location(c["location"]):
+            continue
+        items.append(
+            make_item(
+                source_id="chiletrabajos",
+                source_name="Chiletrabajos",
+                item_id=c["id"],
+                title=c["title"],
+                link=c["link"],
+                date_local=c["date_local"],
+                date_gmt=c["date_gmt"],
+                company=c["company"],
+                location=c["location"],
+                excerpt=c["excerpt"][:500],
+                content=c["excerpt"],
+                is_listing=True,
+            )
+        )
+
+    # Detalle JSON-LD para candidatos (las tarjetas traen extracto recortado).
+    enrich = bool(config.get("enrich", True))
+    max_details = _detail_cap(
+        config, "chiletrabajos_max_details", "CHILETRABAJOS_MAX_DETAILS", 8
+    )
+    if enrich and max_details > 0 and items:
+        candidates = [it for it in items if _candidate_title_for_detail(it["title"])]
+        candidates.sort(
+            key=lambda it: 0 if _mining_hint(it["title"], it.get("company", "")) else 1
+        )
+        for it in candidates[:max_details]:
+            detail = _fetch_jobposting_detail(sess, it["link"])
+            if not detail or not detail.get("description"):
+                continue
+            desc = detail["description"]
+            # La tarjeta a veces trae el título cortado con "…"; el JSON-LD lo
+            # trae completo.
+            if detail.get("title") and len(detail["title"]) > len(it["title"]):
+                it["title"] = detail["title"]
+            it["content"] = desc
+            it["excerpt"] = desc[:500]
+            if detail.get("company") and not it.get("company"):
+                it["company"] = detail["company"]
+            if detail.get("location") and not it.get("location"):
+                it["location"] = detail["location"]
+            it["text"] = re.sub(
+                r"\s+",
+                " ",
+                " ".join(
+                    p
+                    for p in (it["title"], it.get("company", ""), it.get("location", ""), desc)
+                    if p
+                ),
+            ).strip()
+    return items
+
+
+# --------------------------------------------------------------------------
+# 11) FirstJob (portal de primer empleo/trainee/junior; HTML SSR)
+# --------------------------------------------------------------------------
+
+_FIRSTJOB_QUERIES = ["trainee", "aprendiz", "junior", "graduado", "primer empleo"]
+
+
+def fetch_firstjob(
+    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    max_pages = max(1, int(config.get("firstjob_pages") or os.getenv("FIRSTJOB_PAGES", "2")))
+    cards: Dict[str, Dict[str, Any]] = {}
+    ok_calls = 0
+    last_error = ""
+
+    for query in _FIRSTJOB_QUERIES:
+        for page in range(1, max_pages + 1):
+            try:
+                resp = _get(
+                    sess,
+                    "https://firstjob.me/ofertas",
+                    params={"title": query, "page": page},
+                    timeout=25,
+                )
+            except SourceError as exc:
+                last_error = str(exc)
+                break
+            if resp.status_code >= 400:
+                last_error = f"HTTP {resp.status_code} en FirstJob q={query}"
+                break
+            ok_calls += 1
+            soup = BeautifulSoup(resp.text, "html.parser")
+            page_cards = soup.select("div.card-job")
+            if not page_cards:
+                break
+            new_in_page = 0
+            for card in page_cards:
+                a = card.select_one("a[href^='/oferta/']")
+                if not a:
+                    continue
+                href = a["href"].split("?", 1)[0]
+                m = re.match(r"/oferta/(\d+)(?:/|$)", href)
+                if not m:
+                    continue
+                jid = m.group(1)
+                if jid in cards or jid in known_ids:
+                    continue
+                title_el = card.select_one(".card-job-top--info-heading")
+                title = clean_html(title_el.get_text(" ", strip=True) if title_el else "")
+                if not title:
+                    title = slugify(href.rstrip("/").split("/")[-1]).replace("-", " ")
+                comp_el = card.select_one(".card-job-top--company")
+                loc_el = card.select_one(".card-job-top--location")
+                desc_el = card.select_one(".card-job-description")
+                cards[jid] = {
+                    "id": jid,
+                    "title": title,
+                    "company": clean_html(comp_el.get_text(" ", strip=True) if comp_el else ""),
+                    "location": clean_html(loc_el.get_text(" ", strip=True) if loc_el else ""),
+                    "excerpt": clean_html(desc_el.get_text(" ", strip=True) if desc_el else ""),
+                    "link": "https://firstjob.me" + href,
+                }
+                new_in_page += 1
+            if new_in_page == 0:
+                break
+
+    if ok_calls == 0:
+        raise SourceError(last_error or "no se pudo consultar FirstJob")
+
+    items: List[Dict[str, Any]] = []
+    for c in cards.values():
+        if _is_foreign_location(c["location"]):
+            continue
+        date_local, date_gmt = _now_fields()
+        items.append(
+            make_item(
+                source_id="firstjob",
+                source_name="FirstJob",
+                item_id=c["id"],
+                title=c["title"],
+                link=c["link"],
+                date_local=date_local,
+                date_gmt=date_gmt,
+                company=c["company"],
+                location=c["location"],
+                excerpt=c["excerpt"][:500],
+                content=c["excerpt"],
+                is_listing=True,
+            )
+        )
+
+    # La descripción completa vive en la ficha; se consulta solo a candidatos.
+    enrich = bool(config.get("enrich", True))
+    max_details = _detail_cap(config, "firstjob_max_details", "FIRSTJOB_MAX_DETAILS", 12)
+    if enrich and max_details > 0 and items:
+        candidates = [it for it in items if _candidate_title_for_detail(it["title"])]
+        candidates.sort(
+            key=lambda it: 0 if _mining_hint(it["title"], it.get("company", "")) else 1
+        )
+        for it in candidates[:max_details]:
+            try:
+                resp = _get(sess, it["link"], timeout=20)
+            except SourceError:
+                continue
+            if resp.status_code >= 400:
+                continue
+            soup = BeautifulSoup(resp.text, "html.parser")
+            main = soup.select_one("main") or soup
+            desc = clean_html(main.get_text(" ", strip=True))
+            if len(desc) <= len(it["title"]) + 80:
+                continue
+            it["content"] = desc
+            it["excerpt"] = desc[:500]
+            it["text"] = re.sub(
+                r"\s+",
+                " ",
+                " ".join(
+                    p
+                    for p in (it["title"], it.get("company", ""), it.get("location", ""), desc)
+                    if p
+                ),
+            ).strip()
+    return items
+
+
+# --------------------------------------------------------------------------
+# 12) Bolsa Nacional de Empleo (BNE, API pública del Estado)
+# --------------------------------------------------------------------------
+
+_BNE_QUERIES = ["trainee", "aprendiz", "junior", "graduado", "mineria", "minas"]
+_BNE_PAGE_SIZE = 25
+
+
+def fetch_bne(
+    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    max_pages = max(1, int(config.get("bne_pages") or os.getenv("BNE_PAGES", "2")))
+    api = "https://www.bne.cl/api/ofertas/busqueda"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Referer": "https://www.bne.cl/buscar-empleo",
+        "Origin": "https://www.bne.cl",
+    }
+    offers: Dict[str, Dict[str, Any]] = {}
+    ok_calls = 0
+    last_error = ""
+
+    for query in _BNE_QUERIES:
+        for page in range(max_pages):
+            try:
+                resp = sess.post(
+                    api,
+                    params={"page": page, "size": _BNE_PAGE_SIZE},
+                    headers=headers,
+                    json={"texto": query},
+                    timeout=25,
+                )
+            except requests.RequestException as exc:
+                last_error = f"red BNE: {exc}"
+                break
+            if resp.status_code >= 400:
+                last_error = f"HTTP {resp.status_code} en BNE q={query}"
+                break
+            try:
+                data = resp.json()
+            except ValueError:
+                last_error = "respuesta no JSON de BNE"
+                break
+            ok_calls += 1
+            content = data.get("content") if isinstance(data, dict) else None
+            if not isinstance(content, list) or not content:
+                break
+            new_in_page = 0
+            for o in content:
+                if not isinstance(o, dict) or o.get("id") is None:
+                    continue
+                jid = str(o["id"])
+                if jid in offers or jid in known_ids:
+                    continue
+                offers[jid] = o
+                new_in_page += 1
+            if new_in_page == 0:
+                break
+
+    if ok_calls == 0:
+        raise SourceError(last_error or "no se pudo consultar BNE")
+
+    items: List[Dict[str, Any]] = []
+    for jid, o in offers.items():
+        emp = o.get("empresario") if isinstance(o.get("empresario"), dict) else {}
+        company = clean_html(emp.get("nombreComercial") or "")
+        region = o.get("region") if isinstance(o.get("region"), dict) else {}
+        comuna = o.get("comuna") if isinstance(o.get("comuna"), dict) else {}
+        location = ", ".join(
+            x for x in (clean_html(comuna.get("nombre")), clean_html(region.get("nombre"))) if x
+        )
+        if _is_foreign_location(location):
+            continue
+        date_local, date_gmt = _date_only_fields(str(o.get("fechaPublicacion") or ""))
+        descripcion = clean_html(o.get("descripcion") or "")
+        title = clean_html(o.get("nombrePuesto") or "")
+        if not title:
+            continue
+        items.append(
+            make_item(
+                source_id="bne",
+                source_name="Bolsa Nacional de Empleo",
+                item_id=jid,
+                title=title,
+                link=f"https://www.bne.cl/ofertas/{jid}",
+                date_local=date_local,
+                date_gmt=date_gmt,
+                company=company,
+                location=location,
+                excerpt=descripcion[:500],
+                content=descripcion,
+                is_listing=True,
+            )
+        )
+    return items
+
+
+# --------------------------------------------------------------------------
 # Registro de fuentes (el orden importa solo para desempates de deduplicación)
 # --------------------------------------------------------------------------
 
@@ -1588,6 +1999,12 @@ SOURCES: List[Dict[str, Any]] = [
         "id": "trabajaenmineria",
         "name": "TrabajaEnMineria",
         "fetch": fetch_trabajaenmineria,
+        "retry_403": False,
+    },
+    {
+        "id": "chiletrabajos",
+        "name": "Chiletrabajos",
+        "fetch": fetch_chiletrabajos,
         "retry_403": False,
     },
     {
@@ -1612,6 +2029,18 @@ SOURCES: List[Dict[str, Any]] = [
         "id": "linkedin",
         "name": "LinkedIn",
         "fetch": fetch_linkedin,
+        "retry_403": False,
+    },
+    {
+        "id": "firstjob",
+        "name": "FirstJob",
+        "fetch": fetch_firstjob,
+        "retry_403": False,
+    },
+    {
+        "id": "bne",
+        "name": "Bolsa Nacional de Empleo",
+        "fetch": fetch_bne,
         "retry_403": False,
     },
     {
