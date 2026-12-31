@@ -5,10 +5,6 @@ envía una alerta a Telegram cuando aparece un aviso nuevo de **trabajo de entra
 (aprendiz, trainee, junior, programa de graduados, primer empleo o sin experiencia)
 relevante para un egresado de **Ingeniería Civil en Minas / Ingeniería de Minas** en Chile.
 
-> 📌 **Desde el 31 de diciembre de 2026 el monitor ya no busca prácticas ni memorias**: el
-> usuario ya encontró su práctica. Las alertas de práctica profesional, practicante, memoria
-> o internship están desactivadas (la clasificación las descarta aunque sean de minas).
-
 - 🧑‍🏭 **Aprendiz / trainee / junior / programa de graduados / primer empleo / sin experiencia**
   solo cuando el aviso apunta a un **puesto de ingeniería en minería** (carrera de minas
   explícita o perfil de ingeniería sin otra carrera excluyente).
