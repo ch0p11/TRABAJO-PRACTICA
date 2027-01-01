@@ -2,7 +2,7 @@
 # Multi-stage build for smaller final image
 
 # --- Build stage ---
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 # --- Runtime stage ---
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 # Install runtime dependencies (ca-certificates for HTTPS, tzdata for Chile timezone)
 RUN apt-get update && apt-get install -y --no-install-recommends \
