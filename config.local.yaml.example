@@ -1,0 +1,123 @@
+# =============================================================================
+# config.local.yaml - Overrides locales (NO versionar, está en .gitignore)
+# =============================================================================
+# Copia este archivo a config.local.yaml y edita tus valores:
+#   cp config.local.yaml.example config.local.yaml
+# Este archivo tiene prioridad sobre config.yaml (pero menor que env vars).
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# TELEGRAM (Obligatorio para alertas)
+# -----------------------------------------------------------------------------
+telegram:
+  bot_token: "${TELEGRAM_BOT_TOKEN}"     # Token de @BotFather
+  chat_id: "${TELEGRAM_CHAT_ID}"         # Tu chat_id (se detecta auto si vacío)
+
+# -----------------------------------------------------------------------------
+# GEMINI AI (Opcional)
+# -----------------------------------------------------------------------------
+gemini:
+  api_key: "${GEMINI_API_KEY}"           # API Key de Google AI Studio
+  model: "${GEMINI_MODEL:-gemini-2.5-flash}"
+  enabled: true                          # false = equivale a --no-gemini
+
+# -----------------------------------------------------------------------------
+# FUENTES: Límites personalizados
+# -----------------------------------------------------------------------------
+# Descomenta y ajusta según necesites:
+sources:
+  # linkedin:
+  #   max_details: 4        # Reducir para evitar rate limit 429
+  # chiletrabajos:
+  #   pages: 3              # Más páginas = más resultados, más tiempo
+  # computrabajo:
+  #   max_details: 4
+  # firstjob:
+  #   max_details: 8
+  #   pages: 3
+
+# -----------------------------------------------------------------------------
+# FILTROS PERSONALIZADOS (Se suman a regex internas)
+# -----------------------------------------------------------------------------
+filters:
+  # Palabras que INDICAN trabajo de entrada (aditivas a ENTRY_RE)
+  keywords_include:
+    # - "ingeniero de ejecucion minas"
+    # - "tecnico universitario minas"
+    # - "supervisor junior"
+  
+  # Palabras que EXCLUYEN (aditivas a NON_MINING_CAREER_RE)
+  keywords_exclude:
+    # - "mi_palabra_ruido"
+  
+  # Carreras objetivo (aditivas a MINING_CAREER_RE)
+  target_careers:
+    # - "ingeniería de ejecución en minas"
+    # - "tecnólogo minero"
+  
+  # Años máximos de experiencia para considerar "entrada" (0 = solo sin experiencia)
+  experience_max_years: 0
+
+# -----------------------------------------------------------------------------
+# ESTADO Y DEDUPLICACIÓN
+# -----------------------------------------------------------------------------
+state:
+  file: "state/seen.json"
+  first_run_alert_days: ${FIRST_RUN_ALERT_DAYS:-7}
+  keep_seen: 15000
+  keep_alert_fingerprints: 8000
+
+# -----------------------------------------------------------------------------
+# LOGGING
+# -----------------------------------------------------------------------------
+logging:
+  level: "INFO"                    # DEBUG, INFO, WARNING, ERROR
+  format: "[{timestamp}] {level}: {message}"
+  timestamp_format: "%Y-%m-%d %H:%M:%SZ"
+
+# =============================================================================
+# EJEMPLOS DE PERFILES COMUNES (descomenta uno y ajusta)
+# =============================================================================
+
+# --- Ingeniero de Ejecución Minas ---
+# filters:
+#   keywords_include:
+#     - "ingeniero de ejecucion minas"
+#     - "ejecucion en minas"
+#   target_careers:
+#     - "ingeniería de ejecución en minas"
+#     - "ingeniero de ejecución minas"
+#   experience_max_years: 1
+
+# --- Geólogo / Geotécnico Junior ---
+# filters:
+#   keywords_include:
+#     - "geologo junior"
+#     - "geotecnico junior"
+#   target_careers:
+#     - "geologia"
+#     - "geotecnia"
+#   experience_max_years: 2
+
+# --- Solo Empresas Grandes ---
+# filters:
+#   keywords_include:
+#     - "codelco"
+#     - "bhp"
+#     - "antofagasta minerals"
+#     - "anglo american"
+#     - "glencore"
+#     - "teck"
+#     - "kinross"
+#     - "lundin"
+#     - "collahuasi"
+#     - "escondida"
+
+# --- Solo Región Antofagasta ---
+# filters:
+#   keywords_include:
+#     - "antofagasta"
+#     - "calama"
+#     - "san pedro de atacama"
+#     - "mejillones"
+#     - "tocopilla"

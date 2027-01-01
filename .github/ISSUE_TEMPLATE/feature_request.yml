@@ -1,0 +1,82 @@
+name: ✨ Feature Request
+description: Sugerir una nueva funcionalidad o mejora
+title: "[FEATURE]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ¡Gracias por sugerir una mejora! Describe la funcionalidad y por qué sería útil para la comunidad de ingenieros de minas en Chile.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema que resuelve
+      description: Qué necesidad o dolor cubre esta feature? A quién beneficia?
+      placeholder: |
+        Actualmente el monitor solo avisa por Telegram. Muchos usuarios preferirían recibir alertas también por Discord o Email...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solución propuesta
+      description: Cómo te imaginas la implementación? (API, config, CLI, etc.)
+      placeholder: |
+        Agregar un sistema de notificadores pluggable en config.yaml:
+        notifiers:
+          - type: telegram
+            chat_id: ...
+          - type: discord
+            webhook_url: ...
+          - type: email
+            smtp_host: ...
+            to: ...
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+      description: Qué otras opciones evaluaste? Por qué esta es la mejor?
+      placeholder: |
+        - Webhook genérico: muy flexible pero requiere configuración compleja
+        - Solo Discord: limita a usuarios de Discord
+        - Sistema pluggable: mejor balance flexibilidad/simplicidad
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Alcance
+      options:
+        - Nueva fuente de empleo (alto impacto)
+        - Nuevo canal de notificación (Telegram/Discord/Email/Slack/Pushover)
+        - Mejora en clasificador (regex, Gemini, heurísticas)
+        - Dashboard web / UI
+        - Configuración / UX (config.yaml, CLI, docs)
+        - Performance / Arquitectura (async, caching, modularización)
+        - Testing / CI / Calidad de código
+        - Documentación / Traducción
+        - Otro
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: willingness
+    attributes:
+      label: Disponibilidad para implementar
+      options:
+        - label: Puedo implementar esto yo mismo (PR welcome!)
+          required: false
+        - label: Puedo ayudar probando/revisando
+          required: false
+        - label: Solo la idea, no puedo codear
+          required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto adicional
+      description: Links, capturas, mockups, referencias a otros proyectos, etc.
+      placeholder: |
+        Ver implementación similar en: https://github.com/otro/proyecto

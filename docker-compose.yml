@@ -1,0 +1,52 @@
+version: "3.8"
+
+services:
+  monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: monitor-empleabilidad-minera
+    # Restart policy: always restart unless explicitly stopped
+    restart: unless-stopped
+    # Environment variables from .env file (create one from .env.example)
+    env_file:
+      - .env
+    # Mount state directory to persist seen.json between restarts
+    volumes:
+      - ./state:/app/state
+    # Optional: mount config.local.yaml if you create one
+    # - ./config.local.yaml:/app/config.local.yaml:ro
+    # Resource limits (adjust based on your host)
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          cpus: "0.1"
+          memory: 128M
+    # Health check to verify the monitor runs correctly
+    healthcheck:
+      test: ["CMD", "python", "monitor.py", "--dry-run", "--no-gemini"]
+      interval: 30m
+      timeout: 2m
+      retries: 3
+      start_period: 1m
+
+  # Optional: Run tests in a separate container
+  # test:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #   command: pytest tests/ -v
+  #   env_file:
+  #     - .env
+  #   profiles: ["test"]
+
+# Usage:
+#   docker compose up -d           # Start in background
+#   docker compose logs -f         # Follow logs
+#   docker compose down            # Stop and remove
+#   docker compose run --rm monitor python monitor.py --test  # Send test message
+#   docker compose run --rm monitor python monitor.py --chat-id  # Detect chat_id
+#   docker compose run --rm monitor python monitor.py --dry-run # Dry run

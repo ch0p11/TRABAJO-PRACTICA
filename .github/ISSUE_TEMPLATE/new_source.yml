@@ -1,0 +1,106 @@
+name: 🔌 Nueva Fuente de Empleo
+description: Proponer o implementar una nueva fuente para el monitor
+title: "[NEW SOURCE]: "
+labels: ["new-source", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Las nuevas fuentes son la contribución de **mayor impacto**. Antes de proponer, verifica:
+        - El sitio es público (no requiere login)
+        - Tiene ofertas relevantes para **ingeniería de minas nivel entrada** en Chile
+        - No duplica una fuente existente (revisa la lista en README)
+
+  - type: input
+    id: source_name
+    attributes:
+      label: Nombre de la fuente
+      placeholder: "Ej: LinkedIn, BNE, MiPortalEmpleo.cl"
+    validations:
+      required: true
+
+  - type: input
+    id: source_url
+    attributes:
+      label: URL principal
+      placeholder: "https://www.ejemplo.cl/ofertas"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source_type
+    attributes:
+      label: Tipo de fuente
+      options:
+        - API REST/JSON pública
+        - HTML scraping (SSR)
+        - API GraphQL
+        - WordPress REST API
+        - RSS/Atom feed
+        - Nuxt/Next.js SSR (__NUXT_DATA__)
+        - API interna (requiere headers/tokens)
+        - Otro
+    validations:
+      required: true
+
+  - type: textarea
+    id: filters
+    attributes:
+      label: Filtros de búsqueda disponibles
+      description: Qué parámetros permite el sitio para filtrar ofertas relevantes?
+      placeholder: |
+        - Palabra clave: trainee, aprendiz, junior, sin experiencia
+        - Ubicación: Chile, regiones
+        - Categoría/Rubro: Minería, Ingeniería
+        - Fecha: últimos 7 días, orden por fecha
+        - Experiencia: sin experiencia, 0-1 años
+
+  - type: textarea
+    id: sample_data
+    attributes:
+      label: Ejemplo de datos (JSON/HTML)
+      description: Pega una muestra de la respuesta API o HTML de una oferta tipo
+      render: json
+      placeholder: |
+        {
+          "id": "12345",
+          "title": "Ingeniero Junior Mina",
+          "company": "Codelco",
+          "location": "Calama, Región de Antofagasta",
+          "description": "Se busca ingeniero civil de minas...",
+          "url": "https://ejemplo.cl/oferta/12345",
+          "date": "2027-01-15"
+        }
+
+  - type: textarea
+    id: challenges
+    attributes:
+      label: Desafíos técnicos conocidos
+      description: Rate limits, anti-bot, JavaScript rendering, tokens, paginación, etc.
+      placeholder: |
+        - Requiere header `x-site-id: BMCL`
+        - Rate limit: 30 req/min
+        - Detalle requiere request adicional a `/api/ofertas/{id}`
+        - Paginación offset-based (page/size)
+
+  - type: checkboxes
+    id: implementation
+    attributes:
+      label: Implementación
+      options:
+        - label: Puedo implementar el adaptador (seguir guía en CONTRIBUTING.md)
+          required: false
+        - label: Necesito ayuda con la implementación
+          required: false
+        - label: Solo propongo la fuente, no puedo codear
+          required: false
+
+  - type: textarea
+    id: relevance
+    attributes:
+      label: Relevancia para el perfil objetivo
+      description: Por qué esta fuente aporta valor único para ingenieros de minas junior en Chile?
+      placeholder: |
+        - Portal oficial de [Empresa Minera X] con programa de graduados
+        - Agregador especializado en minería que no cubre otras fuentes
+        - Bolsa pública con ofertas de empresas que no publican en portales comerciales

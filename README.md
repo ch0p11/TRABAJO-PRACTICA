@@ -1,203 +1,241 @@
-# Monitor de trabajo junior en minería → Telegram
+# Monitor de Empleabilidad Minera
 
-Revisa varias veces por hora **12 fuentes de empleo, bolsas públicas y medios mineros** y
-envía una alerta a Telegram cuando aparece un aviso nuevo de **trabajo de entrada**
-(aprendiz, trainee, junior, programa de graduados, primer empleo o sin experiencia)
-relevante para un egresado de **Ingeniería Civil en Minas / Ingeniería de Minas** en Chile.
+[![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Build Status](https://github.com/ch0p11/TRABAJO-PRACTICA/actions/workflows/ci.yml/badge.svg)](https://github.com/ch0p11/TRABAJO-PRACTICA/actions/workflows/ci.yml)
+[![Monitor](https://github.com/ch0p11/TRABAJO-PRACTICA/actions/workflows/monitor.yml/badge.svg)](https://github.com/ch0p11/TRABAJO-PRACTICA/actions/workflows/monitor.yml)
+[![PyPI](https://img.shields.io/pypi/v/monitor-empleabilidad-minera.svg)](https://pypi.org/project/monitor-empleabilidad-minera/)
+[![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](https://hub.docker.com/r/ch0p11/monitor-empleabilidad-minera)
+[![Code style: ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Types: mypy](https://img.shields.io/badge/types-mypy-blue.svg)](https://github.com/microsoft/pyright)
+[![GitHub Stars](https://img.shields.io/github/stars/ch0p11/TRABAJO-PRACTICA?style=social)](https://github.com/ch0p11/TRABAJO-PRACTICA/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/ch0p11/TRABAJO-PRACTICA?style=social)](https://github.com/ch0p11/TRABAJO-PRACTICA/network/members)
 
-- 🧑‍🏭 **Aprendiz / trainee / junior / programa de graduados / primer empleo / sin experiencia**
-  solo cuando el aviso apunta a un **puesto de ingeniería en minería** (carrera de minas
-  explícita o perfil de ingeniería sin otra carrera excluyente).
+**Monitor multi-fuente de trabajo junior/aprendiz/trainee en minería (Chile) → Telegram**
 
-La regla de fondo es: **cualquier área de la minería, pero el puesto debe ser para un
-ingeniero civil de minas**. Por eso, aunque el aviso mencione minería, se descartan guardias
-y vigilantes, operadores, mantenedores, técnicos, choferes, ayudantes, oficios, personal de
-aseo, RRHH/capacitación, analistas de datos, prevención, logística y puestos de otras
-ingenierías (mecánica, eléctrica, industrial, química, geología, metalurgia, etc.), salvo que
-el propio aviso incluya también la carrera de Ingeniería (Civil) en Minas.
+> Revisa **12 fuentes** varias veces por hora y alerta por Telegram cuando detecta oportunidades de **trabajo de entrada** (aprendiz, trainee, junior, programa de graduados, primer empleo, sin experiencia) para el perfil de **Ingeniería Civil en Minas / Ingeniería de Minas** en Chile.
 
-El sesgo es **precisión primero**: se descartan noticias de personas ya contratadas, cargos
-con experiencia o jefaturas y artículos o guías. Las listas de
-carreras se leen en el texto completo del aviso (muchas convocatorias las publican solo en el
-cuerpo o en el detalle), y una mención explícita a la carrera de minas tiene prioridad sobre
-las demás carreras de una lista.
+---
 
-Corre en **GitHub Actions** (gratis en repos públicos; en privados consume minutos del plan).
-El workflow se ejecuta **3 veces por hora** en minutos fuera de punto (`11`, `31` y `51` UTC)
-para que, aunque GitHub retrase u omita alguna corrida programada, las alertas sigan llegando
-con pocos minutos de atraso. También se puede lanzar a mano.
+## 🎯 Demo
 
-## Fuentes revisadas
+| Telegram Alert | Dry-run Output |
+|:---:|:---:|
+| ![Telegram Alert](assets/demo-alert.png) | ![Dry-run](assets/demo-dryrun.png) |
 
-| Fuente | Tipo | Qué aporta |
-|---|---|---|
-| Chile País Minero | API pública de WordPress | Noticias y convocatorias de empleabilidad minera (solo se alertan entradas junior/trainee) |
-| Portal Minero | API pública con token embebido | Ofertas laborales del portal |
-| TrabajaEnMineria | Agregador JSON + detalle JSON-LD | Avisos de Chiletrabajos y portales de empresas mineras |
-| Chiletrabajos | Búsqueda HTML + detalle JSON-LD | Trainee/aprendiz/graduado/junior en Chile (búsqueda directa) |
-| Computrabajo | HTML + detalle JSON-LD | Minería, trainee, aprendiz, junior y sin experiencia |
-| Laborum | API interna pública | Trabajos trainee/aprendiz/junior/sin experiencia (minería y general) |
-| Trabajando.com | HTML + API de detalle | Minería y sin experiencia |
-| LinkedIn | Búsqueda pública de invitados | Puestos junior/trainee en Chile |
-| FirstJob | Portal SSR de primer empleo | Trainee, aprendiz, junior y primeros trabajos |
-| Bolsa Nacional de Empleo (BNE) | API pública del Estado | Ofertas de la BNE (incluye avisos de otros portales) |
-| ConTuTalento | WordPress (CPT laboral) | Avisos de empleabilidad minera |
-| Conecta CEIM | WordPress (CPT job-listings) | Ofertas del Centro de Entrenamiento Industrial y Minero |
+> **¿No ves las imágenes?** Ver [assets/demo-alert.png](assets/demo-alert.png) y [assets/demo-dryrun.png](assets/demo-dryrun.png) en el repo.
 
-Cada fuente está aislada en `sources.py`: si una falla (caída, cambio de formato, bloqueo),
-las demás siguen funcionando y el error queda en el log.
+---
 
-## Estructura
+## ✨ Características Principales
 
-```
-monitor-empleabilidad/
-├─ monitor.py                     # clasificador, estado, deduplicación, Telegram y CLI
-├─ sources.py                     # adaptadores de las 9 fuentes
-├─ requirements.txt
-├─ .env.example                   # variables para probar en local
-├─ state/seen.json                # estado: vistos, fuentes inicializadas y huellas (se commitea solo)
-└─ .github/workflows/monitor.yml  # cron 3 veces/hora + ejecución manual
-```
+| Feature | Descripción |
+|---------|-------------|
+| 🔍 **12 Fuentes** | Portales de empleo, bolsas públicas, medios mineros, LinkedIn |
+| ⚡ **3 revisiones/hora** | GitHub Actions gratis (cron `11,31,51 * * * *` UTC) |
+| 🧠 **Clasificador Híbrido** | Reglas deterministas (precisión) + Gemini AI opcional (recall + resúmenes) |
+| 🔄 **Deduplicación Cross-Source** | No alerta duplicados aunque la oferta esté en múltiples portales |
+| 📦 **Estado Persistente** | `state/seen.json` versionado, commit automático en Actions |
+| 🐳 **Docker Ready** | `docker compose up -d` en VPS, Raspberry Pi, NAS, Synology |
+| 📦 **PyPI Package** | `pip install monitor-empleabilidad-minera` |
+| 🔒 **Seguridad** | Secrets en GitHub, `.gitignore` protege `.env`, non-root en Docker |
+| 📚 **Docs Completas** | [GitHub Pages](https://ch0p11.github.io/TRABAJO-PRACTICA/) con guías |
 
-## 1. Configurar Telegram (una sola vez)
+---
 
-1. Abre Telegram y busca tu bot: **[@trabajoworkbot_bot](https://t.me/trabajoworkbot_bot)**.
-2. Envíale `/start` (o cualquier mensaje).
-3. Averigua tu `TELEGRAM_CHAT_ID` con cualquiera de estas opciones:
-   - En local: `python monitor.py --chat-id` (queda esperando tu mensaje y muestra el ID), o
-   - Escríbele a [@userinfobot](https://t.me/userinfobot) y copia tu `Id`, o
-   - Deja el secreto `TELEGRAM_CHAT_ID` vacío: el script intenta detectarlo con `getUpdates`.
+## 📊 Fuentes Monitoreadas
 
-> ⚠️ **Importante:** si compartiste el token del bot en un chat, ya no es secreto. Revócalo
-> en @BotFather con `/revoke` y actualiza el secreto `TELEGRAM_BOT_TOKEN` (y tu `.env` local).
-> Nunca escribas el token directamente en el repositorio.
+| # | Fuente | Tipo | Qué Aporta | Detalles |
+|---|--------|------|------------|----------|
+| 1 | **Chile País Minero** | WordPress REST API | Noticias y convocatorias mineras (solo junior/trainee) | No |
+| 2 | **Portal Minero** | API + Token embebido | Ofertas laborales del portal | No |
+| 3 | **TrabajaEnMineria** | Agregador JSON + JSON-LD | Avisos de Chiletrabajos y portales de empresas mineras | Sí (8) |
+| 4 | **Chiletrabajos** | HTML + JSON-LD | Trainee/aprendiz/graduado/junior en Chile | Sí (8) |
+| 5 | **Computrabajo** | HTML + JSON-LD | Minería, trainee, aprendiz, junior, sin experiencia | Sí (8) |
+| 6 | **Laborum** | API interna pública | Trabajos trainee/aprendiz/junior/sin experiencia | No |
+| 7 | **Trabajando.com** | Nuxt SSR + API detalle | Minería y sin experiencia | Sí (8) |
+| 8 | **LinkedIn** | Búsqueda pública invitados | Puestos junior/trainee en Chile | Sí (8) |
+| 9 | **FirstJob** | Portal SSR primer empleo | Trainee, aprendiz, junior, primeros trabajos | Sí (12) |
+| 10 | **BNE** | API pública del Estado | Ofertas de la Bolsa Nacional de Empleo | No |
+| 11 | **ConTuTalento** | WordPress CPT | Avisos de empleabilidad minera | No |
+| 12 | **Conecta CEIM** | WordPress CPT | Ofertas del Centro de Entrenamiento Industrial y Minero | No |
 
-## 2. Subir a GitHub y configurar secretos
+> **Detalles (Sí/Nº):** Si consulta el detalle completo (JSON-LD, API, HTML) para mejorar clasificación. El número = máx. por corrida (`*_MAX_DETAILS`).
 
-1. Crea un repositorio en GitHub (público o privado) y sube esta carpeta:
+---
 
-   ```bash
-   cd monitor-empleabilidad
-   git init
-   git add .
-   git commit -m "Monitor de oportunidades mineras multi-fuente"
-   git branch -M main
-   git remote add origin https://github.com/TU_USUARIO/TU_REPO.git
-   git push -u origin main
-   ```
+## 🚀 Inicio Rápido
 
-   Verifica que `.env` **no** se suba (está en `.gitignore`; usa `.env.example` como guía).
+### Opción A: GitHub Actions (Recomendado, Gratis)
 
-2. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+[![Deploy to GitHub](https://img.shields.io/badge/Deploy%20to-GitHub%20Actions-blue?logo=github)](https://github.com/ch0p11/TRABAJO-PRACTICA/fork)
 
-   | Secreto | Obligatorio | Valor |
-   |---|---|---|
-   | `TELEGRAM_BOT_TOKEN` | Sí | Token de @BotFather |
-   | `TELEGRAM_CHAT_ID` | Sí | Tu chat_id (ver paso 1) |
-   | `GEMINI_API_KEY` | No | API key de [Google AI Studio](https://aistudio.google.com/apikey) |
+1. **Forkea** este repo → [Fork](https://github.com/ch0p11/TRABAJO-PRACTICA/fork)
+2. **Crea Bot Telegram** → [@BotFather](https://t.me/BotFather) → `/newbot` → guarda `TELEGRAM_BOT_TOKEN`
+3. **Obtén Chat ID** → [@userinfobot](https://t.me/userinfobot) → `/start` → copia `Id`
+4. **Configura Secrets** → Settings → Secrets and variables → Actions:
+   - `TELEGRAM_BOT_TOKEN` (obligatorio)
+   - `TELEGRAM_CHAT_ID` (obligatorio)
+   - `GEMINI_API_KEY` (opcional, [Google AI Studio](https://aistudio.google.com/))
+5. **Permisos Workflow** → Settings → Actions → General → **Read and write permissions**
+6. **¡Prueba!** → Actions → Monitor Empleabilidad → Run workflow → ✅ Test message
 
-   - Con `GEMINI_API_KEY`, los candidatos que pasan el prefiltro se confirman con Gemini
-     (`gemini-2.5-flash` por defecto), que además redacta el resumen. Si Gemini falla o no hay
-     clave, deciden las reglas deterministas (más estrictas).
-   - Opcional: en **Settings → Secrets and variables → Actions → Variables** puedes definir
-     `GEMINI_MODEL` y los topes de páginas de detalle por corrida:
-     `COMPUTRABAJO_MAX_DETAILS`, `LINKEDIN_MAX_DETAILS`, `TRABAJANDO_MAX_DETAILS`,
-     `TRABAJAENMINERIA_MAX_DETAILS`, `CHILETRABAJOS_MAX_DETAILS`,
-     `FIRSTJOB_MAX_DETAILS` y las páginas de listado `CHILETRABAJOS_PAGES`,
-     `FIRSTJOB_PAGES`, `BNE_PAGES` (por defecto 2; detalles 8-12).
-
-3. Verifica los permisos del workflow: **Settings → Actions → General → Workflow permissions**
-   debe estar en **Read and write permissions** (el workflow commitea `state/seen.json` para
-   recordar lo ya visto y no repetir alertas).
-
-4. Prueba: pestaña **Actions → Monitor Empleabilidad → Run workflow**. Puedes marcar
-   **“Enviar mensaje de prueba a Telegram”** para recibir un mensaje de prueba y usar
-   **“Solo revisar y mostrar en el log”** (`dry_run`) para simular sin enviar ni guardar estado.
-
-5. Listo: el cron `11,31,51 * * * *` revisa las fuentes 3 veces por hora (UTC).
-
-## 3. Ejecutar en local (opcional)
+### Opción B: Docker (VPS, Raspberry Pi, NAS)
 
 ```bash
-pip install -r requirements.txt
-cp .env.example .env   # completa TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID y (opcional) GEMINI_API_KEY
-
-python monitor.py                 # revisión real (envía y guarda estado)
-python monitor.py --dry-run       # muestra en pantalla lo que haría, sin enviar ni guardar
-python monitor.py --test          # envía un mensaje de prueba a Telegram
-python monitor.py --chat-id       # detecta tu chat_id cuando le escribes al bot
-python monitor.py --reseed        # marca todo lo publicado como visto sin alertar
-python monitor.py --no-gemini     # ignora GEMINI_API_KEY y usa solo reglas
+git clone https://github.com/ch0p11/TRABAJO-PRACTICA.git
+cd TRABAJO-PRACTICA
+cp .env.example .env
+nano .env  # TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+docker compose up -d
+docker compose logs -f
 ```
 
-Para probar sin tocar el estado real ni enviar mensajes, apunta `STATE_FILE` a un archivo
-temporal y usa `--dry-run` (por ejemplo en PowerShell:
-`$env:STATE_FILE="$env:TEMP\prueba_seen.json"; python monitor.py --dry-run --no-gemini`).
+### Opción C: PyPI / Local
 
-## Cómo funciona
+```bash
+pip install monitor-empleabilidad-minera
+# O: git clone ... && pip install -e .[dev]
+cp .env.example .env
+monitor-empleabilidad --dry-run  # Test
+monitor-empleabilidad            # Ejecuta
+```
 
-- **Obtención (`sources.py`):** cada fuente devuelve avisos normalizados (id, título, empresa,
-  ubicación, texto, fechas, enlace) y omite los ya vistos. En varias fuentes (Computrabajo,
-  Trabajando.com, LinkedIn, TrabajaEnMineria, Chiletrabajos y FirstJob) se consulta la página
-  de detalle solo a unos pocos candidatos por corrida (tope configurable, por defecto 8-12)
-  para leer la descripción completa, el JSON-LD `JobPosting` o el texto de la ficha; se
-  priorizan los que tienen pinta minera. LinkedIn espacia las consultas y se detiene si
-  responde `429`. La BNE usa su API JSON pública (`/api/ofertas/busqueda`) y no necesita
-  detalle.
-- **Solo trabajo de entrada:** las búsquedas de práctica/memoria se quitaron de los
-  adaptadores (slugs/queries) y la clasificación nunca devuelve `tipo="practica"` relevante:
-  aunque un aviso de práctica sea de Ingeniería en Minas, se registra como “práctica/memoria
-  desactivada” y no alerta.
-- **Prefiltro y clasificación determinista (`monitor.py`):** detecta señales de
-  aprendiz/trainee/junior/graduados/primer empleo/sin experiencia; exige contexto minero y
-  perfil de ingeniería de minas. El contexto minero real (minería, faena, cobre, empresas
-  mineras…) es distinto de la palabra “minas” dentro de una lista de carreras: una consultora
-  genérica que lista “ingeniería civil (industrial, minas, mecánica…)” no cuenta como aviso
-  minero, mientras que una empresa minera con esa misma lista sí. Se descartan falsos
-  positivos típicos (avisos “Junior / Senior”, guardias, operadores, técnicos y títulos de
-  carreras ajenas). Proveedores de equipos (Finning, Komatsu, Weir, Metso, Sandvik, Epiroc) no
-  aportan contexto minero por sí solos: sus programas suelen ser de mecánica/industrial, y un
-  puesto real de ingeniería en minas en esas empresas entra por la mención explícita de la
-  carrera.
-- **Estreno de fuentes nuevas:** cuando se agrega una fuente a un monitor que ya tiene estado,
-  por defecto sus avisos actuales se siembran sin alertar. Las fuentes nuevas de esta versión
-  (`chiletrabajos`, `firstjob`, `bne`, ver `CATCHUP_SOURCES`) sí revisan su primera carga para
-  que el usuario reciba las ofertas de entrada vigentes; después quedan marcadas como
-  inicializadas y se comportan como el resto.
-- **Gemini (opcional):** solo los candidatos que pasan el prefiltro se envían a Gemini. Si
-  Gemini responde `relevante=false`, se descarta; si Gemini falla, se usa la regla
-  determinista.
-- **Estado v2 (`state/seen.json`):**
-  - `seen`: claves `fuente:id` → fecha GMT. Se poda a los 15.000 más recientes.
-  - `initialized_sources`: fuentes ya activadas. Una fuente nueva en un monitor que ya
-    tenía estado se **siembra** (sus avisos actuales se marcan vistos sin alertar) para
-    evitar una avalancha de alertas atrasadas.
-  - `alert_fingerprints`: huellas de URL y de título+empresa+ubicación para no alertar dos
-    veces el mismo aviso publicado en fuentes distintas.
-  - El formato v1 (solo Chile País Minero, IDs numéricos) se migra solo a v2.
-- **Primera corrida (estado vacío):** se marcan como vistos los avisos con más de
-  `FIRST_RUN_ALERT_DAYS` (7) días y se alertan solo los recientes; se envía una vez el aviso
-  “Monitor activo”.
-- **Mensajes:** HTML de Telegram con tipo, título, empresa, ubicación, fecha, resumen, fuente
-  y enlace. Si un envío falla, ese aviso no se marca como visto y se reintenta en la próxima
-  corrida.
-- **Estado en GitHub:** el workflow commitea `state/seen.json` solo cuando cambió; si no hubo
-  novedades, no genera ruido.
+---
 
-## Notas y limitaciones
+## 📖 Documentación Completa
 
-- El cron de GitHub Actions es *best-effort*: puede retrasar u omitir corridas en horas de
-  alta demanda. Por eso hay 3 pasadas por hora en minutos fuera de punto; no es un cron exacto
-  al segundo. La deduplicación y el estado evitan alertas repetidas entre pasadas.
-- En repos públicos, GitHub desactiva los workflows programados tras 60 días sin actividad
-  en el repo; si eso pasa, reactívalo desde la pestaña Actions.
-- Las bolsas de empleo cambian su HTML o limitan peticiones sin aviso; si una fuente deja de
-  funcionar, revisa el log de la corrida y ajústala en `sources.py` sin afectar a las demás.
-- El token de Telegram y la API key de Gemini son secretos: van solo en *Secrets* y en tu
-  `.env` local (ignorado por git).
-- Respeta los términos de uso de cada sitio: el monitor hace unas pocas decenas de peticiones
-  por pasada y no usa logins ni cookies de cuentas.
+| Guía | Descripción |
+|------|-------------|
+| [Guía Rápida](https://ch0p11.github.io/TRABAJO-PRACTICA/quickstart/) | Pasos detallados para cada opción de despliegue |
+| [Configuración](https://ch0p11.github.io/TRABAJO-PRACTICA/config/env/) | Variables de entorno, config.yaml, límites por fuente |
+| [CLI Reference](https://ch0p11.github.io/TRABAJO-PRACTICA/usage/cli/) | Todos los comandos: `--dry-run`, `--test`, `--chat-id`, `--reseed` |
+| [GitHub Actions](https://ch0p11.github.io/TRABAJO-PRACTICA/usage/github-actions/) | Cron, workflow_dispatch, secrets, variables, troubleshooting |
+| [Docker](https://ch0p11.github.io/TRABAJO-PRACTICA/usage/docker/) | docker-compose, healthcheck, systemd, Portainer, Kubernetes |
+| [Clasificación Determinista](https://ch0p11.github.io/TRABAJO-PRACTICA/classification/deterministic/) | Regex, pipeline de decisión, casos de prueba |
+| [Gemini AI](https://ch0p11.github.io/TRABAJO-PRACTICA/classification/gemini/) | Prompt, configuración, costos, troubleshooting |
+| [Filtros Personalizados](https://ch0p11.github.io/TRABAJO-PRACTICA/classification/custom-filters/) | Adaptar a tu perfil sin tocar código |
+| [Agregar Fuente](https://ch0p11.github.io/TRABAJO-PRACTICA/contributing/new-source/) | Guía completa para contribuir nuevas fuentes |
+| [Mejorar Clasificador](https://ch0p11.github.io/TRABAJO-PRACTICA/contributing/classifier/) | Metodología segura para modificar regex |
+| [Testing](https://ch0p11.github.io/TRABAJO-PRACTICA/contributing/testing/) | Unitarios, mocks, integración, TDD |
 
-## Autor
+---
 
-- [@ch0p11](https://github.com/ch0p11) · [Repositorio TRABAJO-PRACTICA](https://github.com/ch0p11/TRABAJO-PRACTICA)
+## ⚙️ CLI Reference
+
+```bash
+monitor-empleabilidad [OPCIONES]
+# o: python monitor.py [OPCIONES]
+
+--dry-run       Simulación: muestra alertas en consola, NO envía a Telegram, NO guarda estado
+--test          Envía mensaje de PRUEBA a Telegram (verifica token + chat_id)
+--chat-id       Detecta tu chat_id: espera mensaje al bot, muestra ID al recibir
+--wait N        Segundos de espera para --chat-id (default: 120)
+--reseed        Re-seed: marca todo lo publicado como visto SIN alertar (fuentes nuevas)
+--no-gemini     Ignora GEMINI_API_KEY y usa solo reglas deterministas
+--no-start      Omite mensaje de bienvenida en primer run real
+--help          Muestra ayuda
+```
+
+### Ejemplos Comunes
+
+```bash
+# Primera vez / Testing
+python monitor.py --chat-id      # Detecta chat_id (escribe /start al bot)
+python monitor.py --test         # Test Telegram
+python monitor.py --dry-run      # Simulación completa
+
+# Desarrollo / Debug
+python monitor.py --dry-run --no-gemini          # Solo reglas deterministas
+STATE_FILE=/tmp/test.json python monitor.py --dry-run  # Estado temporal
+
+# Producción
+python monitor.py                 # Ejecución normal (envía, guarda estado)
+python monitor.py --reseed        # Marca todo como visto sin alertar (nuevas fuentes)
+```
+
+---
+
+## 🏗️ Arquitectura
+
+```
+TRABAJO-PRACTICA/
+├── monitor.py              # CLI, clasificador determinista, Gemini, Telegram, estado, orquestación
+├── sources/                # Paquete modular: una fuente por archivo
+│   ├── __init__.py         # Registro SOURCES, SOURCE_NAMES
+│   ├── base.py             # HTTP session, parsing, make_item, utilidades compartidas
+│   ├── chilepaisminero.py  # Fuente 1
+│   ├── portalminero.py     # Fuente 2
+│   ├── ...                 # ...
+│   └── bne.py              # Fuente 12
+├── config.yaml             # Config centralizada (interpolación ${VAR:-default})
+├── requirements.txt        # Deps runtime
+├── pyproject.toml          # Build, lint (ruff), type (mypy), test (pytest)
+├── .pre-commit-config.yaml # Hooks: ruff, mypy, basic checks
+├── tests/                  # Pytest: classifier, sources, dedup, state, config
+├── docs/                   # MkDocs Material → GitHub Pages
+├── .github/workflows/      # CI (lint/test/type), Monitor (cron), Docs
+├── Dockerfile              # Multi-stage, non-root, healthcheck
+├── docker-compose.yml      # Volumen state, resource limits, healthcheck
+├── CHANGELOG.md            # Keep a Changelog format
+├── CONTRIBUTING.md         # Guía contribución (nuevas fuentes, classifier, tests)
+├── SECURITY.md             # Política seguridad, reporte vulnerabilidades
+├── CODE_OF_CONDUCT.md      # Contributor Covenant 2.1
+└── LICENSE                 # MIT
+```
+
+---
+
+## 🤝 Contribuir
+
+¡Las contribuciones son bienvenidas! Especialmente:
+
+- 🔌 **Nuevas fuentes** de empleo (mayor impacto) → [Guía](https://ch0p11.github.io/TRABAJO-PRACTICA/contributing/new-source/)
+- 🧠 **Mejoras al clasificador** (regex, heurísticas, prompts Gemini) → [Guía](https://ch0p11.github.io/TRABAJO-PRACTICA/contributing/classifier/)
+- 🧪 **Tests** para fuentes y clasificador → [Guía](https://ch0p11.github.io/TRABAJO-PRACTICA/contributing/testing/)
+- 📝 **Documentación** y traducciones
+
+```bash
+# Setup desarrollo
+git clone https://github.com/ch0p11/TRABAJO-PRACTICA.git
+cd TRABAJO-PRACTICA
+python -m venv .venv && source .venv/bin/activate
+pip install -e .[dev]
+pre-commit install
+
+# Test + lint + typecheck
+pytest tests/ -v
+ruff check . && ruff format --check .
+mypy .
+```
+
+Ver [CONTRIBUTING.md](CONTRIBUTING.md) para detalles completos.
+
+---
+
+## 📄 Licencia
+
+[MIT License](LICENSE) - Libre para uso personal y comercial.
+
+---
+
+## 🙋 Autor
+
+**[@ch0p11](https://github.com/ch0p11)** - Ingeniero Civil de Minas, creado para automatizar mi propia búsqueda de primer trabajo.
+
+---
+
+## ⭐ ¿Te Sirvió?
+
+Si este monitor te ayudó a encontrar tu primer trabajo en minería, **dale una estrella al repo** ⭐ - ayuda a que más ingenieros lo descubran.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ch0p11/TRABAJO-PRACTICA&type=Date)](https://star-history.com/#ch0p11/TRABAJO-PRACTICA&Date)
+
+---
+
+## 📞 Contacto / Soporte
+
+- **Issues**: [GitHub Issues](https://github.com/ch0p11/TRABAJO-PRACTICA/issues) (bugs, features, nuevas fuentes)
+- **Discusiones**: [GitHub Discussions](https://github.com/ch0p11/TRABAJO-PRACTICA/discussions) (dudas, experiencias)
+- **Seguridad**: [SECURITY.md](SECURITY.md) (reportar vulnerabilidades privadamente)
+- **Email**: ch0p11@users.noreply.github.com

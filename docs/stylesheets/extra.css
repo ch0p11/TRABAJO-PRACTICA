@@ -1,0 +1,94 @@
+/* Custom styles for Monitor Empleabilidad Minera docs */
+
+:root {
+  --md-primary-fg-color: #f59e0b;      /* amber-500 */
+  --md-primary-fg-color--light: #fbbf24; /* amber-400 */
+  --md-primary-fg-color--dark: #d97706;  /* amber-600 */
+  --md-accent-fg-color: #f59e0b;
+}
+
+/* Header logo */
+.md-header__topic {
+  font-weight: 700;
+}
+
+/* Code blocks */
+.md-typeset pre code {
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+/* Tables */
+.md-typeset table:not([class]) th {
+  background-color: var(--md-primary-fg-color);
+  color: white;
+}
+
+/* Admonitions */
+.md-typeset .admonition.tip,
+.md-typeset .admonition.note {
+  border-left-color: var(--md-primary-fg-color);
+}
+
+.md-typeset .admonition.warning,
+.md-typeset .admonition.caution {
+  border-left-color: #f97316; /* orange-500 */
+}
+
+.md-typeset .admonition.danger,
+.md-typeset .admonition.error {
+  border-left-color: #ef4444; /* red-500 */
+}
+
+/* Badges inline */
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 0.375rem;
+  vertical-align: middle;
+}
+
+.badge-primary { background: var(--md-primary-fg-color); color: white; }
+.badge-success { background: #22c55e; color: white; }
+.badge-warning { background: #f97316; color: white; }
+.badge-danger { background: #ef4444; color: white; }
+.badge-info { background: #3b82f6; color: white; }
+
+/* Cards grid */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.card {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  padding: 1.25rem;
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+
+.card:hover {
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  transform: translateY(-2px);
+}
+
+.card h3 {
+  margin-top: 0;
+  color: var(--md-primary-fg-color);
+}
+
+/* Footer */
+.md-footer-meta {
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+/* Responsive */
+@media screen and (max-width: 76.1875em) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+}

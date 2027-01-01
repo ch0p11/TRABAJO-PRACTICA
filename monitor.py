@@ -4,6 +4,8 @@ Monitor multi-fuente de TRABAJO DE ENTRADA en minería (aprendiz, trainee,
 junior, graduados, primer empleo y sin experiencia) para el perfil de
 Ingeniería Civil en Minas → Telegram.
 
+Versión: 1.2.0
+
 Desde el 2026-12-31 el usuario ya tiene práctica, así que las búsquedas y
 alertas de PRÁCTICA/MEMORIA están desactivadas: el monitor solo avisa de
 oportunidades de trabajo junior/aprendiz/trainee orientadas a ingeniería de

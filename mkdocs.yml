@@ -1,0 +1,127 @@
+site_name: Monitor de Empleabilidad Minera
+site_description: Monitor multi-fuente de trabajo junior/aprendiz/trainee en minería (Chile) → Telegram
+site_author: ch0p11
+site_url: https://ch0p11.github.io/TRABAJO-PRACTICA/
+repo_url: https://github.com/ch0p11/TRABAJO-PRACTICA
+repo_name: ch0p11/TRABAJO-PRACTICA
+edit_uri: edit/main/docs/
+
+copyright: Copyright &copy; 2026-2027 ch0p11 - MIT License
+
+theme:
+  name: material
+  language: es
+  palette:
+    - scheme: default
+      primary: amber
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Modo oscuro
+    - scheme: slate
+      primary: amber
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Modo claro
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - content.action.view
+
+nav:
+  - Inicio: index.md
+  - Guía rápida: quickstart.md
+  - Configuración:
+      - Variables de entorno: config/env.md
+      - Archivo config.yaml: config/config-yaml.md
+      - Fuentes soportadas: config/sources.md
+  - Uso:
+      - CLI: usage/cli.md
+      - GitHub Actions: usage/github-actions.md
+      - Docker: usage/docker.md
+      - Desarrollo local: usage/local-dev.md
+  - Clasificación:
+      - Reglas deterministas: classification/deterministic.md
+      - Gemini AI: classification/gemini.md
+      - Filtros personalizados: classification/custom-filters.md
+  - Contribuir:
+      - Nueva fuente: contributing/new-source.md
+      - Mejorar clasificador: contributing/classifier.md
+      - Tests: contributing/testing.md
+  - Referencia:
+      - Changelog: CHANGELOG.md
+      - Licencia: LICENSE.md
+      - Seguridad: SECURITY.md
+      - Código de conducta: CODE_OF_CONDUCT.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - meta
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex
+  - pymdownx.betterem:
+      smart_enable: all
+  - pymdownx.caret
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.magiclink
+  - pymdownx.mark
+  - pymdownx.smartsymbols
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.tilde
+
+plugins:
+  - search:
+      lang: es
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          options:
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+            filters: ["!^_"]
+            docstring_style: google
+            separate_signature: true
+            signature_crossrefs: true
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/ch0p11
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/monitor-empleabilidad-minera/
+  analytics:
+    provider: google
+    property: G-XXXXXXXXXX  # Reemplaza con tu ID de GA4
+
+extra_css:
+  - stylesheets/extra.css

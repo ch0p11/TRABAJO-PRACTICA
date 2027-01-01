@@ -1,0 +1,48 @@
+# See https://pre-commit.com for more information
+# See https://pre-commit.com/hooks.html for more hooks
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.0
+    hooks:
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
+        name: Ruff (lint + fix)
+      - id: ruff-format
+        name: Ruff (format)
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.10.0
+    hooks:
+      - id: mypy
+        additional_dependencies: [types-requests, types-beautifulsoup4]
+        args: [--config-file=pyproject.toml]
+        name: MyPy (type check)
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: debug-logger
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  - repo: https://github.com/igorshubovych/check-jsonschema
+    rev: 0.28.1
+    hooks:
+      - id: check-github-workflows
+        name: Validate GitHub Workflow schemas
+
+  - repo: local
+    hooks:
+      - id: pytest-check
+        name: Run tests (fast subset)
+        entry: pytest tests/ -x -q --tb=short
+        language: system
+        types: [python]
+        stages: [pre-push]
+        pass_filenames: false

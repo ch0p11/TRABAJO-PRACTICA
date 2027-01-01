@@ -1,0 +1,108 @@
+name: 🐛 Bug Report
+description: Reportar un error o comportamiento inesperado
+title: "[BUG]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar un bug. Por favor completa la siguiente información para ayudarnos a reproducir y corregir el problema.
+
+  - type: input
+    id: version
+    attributes:
+      label: Versión
+      description: Versión del monitor (ej: 1.2.0) o commit hash
+      placeholder: "1.2.0"
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Versión de Python
+      description: Ejecuta `python --version`
+      placeholder: "3.12.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Sistema Operativo
+      options:
+        - Linux (Ubuntu/Debian/Arch/etc)
+        - Windows 10/11
+        - macOS
+        - Docker (Linux container)
+        - GitHub Actions
+        - Otro
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Modo de ejecución
+      options:
+        - GitHub Actions (programado)
+        - GitHub Actions (manual workflow_dispatch)
+        - Local: `python monitor.py`
+        - Local: `python monitor.py --dry-run`
+        - Local: `python monitor.py --test`
+        - Docker: `docker compose up`
+        - Otro
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción del bug
+      description: Qué pasó vs qué esperabas que pasara
+      placeholder: |
+        Ejecuté `python monitor.py --dry-run` y obtuve un error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs completos
+      description: Pega el output completo (incluye timestamps). Si es muy largo, usa un Gist o adjunta archivo.
+      render: text
+      placeholder: |
+        [2027-01-01 12:00:00Z] Revisando 12 fuentes...
+        [2027-01-01 12:00:05Z] ERROR fuente LinkedIn: ...
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      description: Pasos mínimos para reproducir el bug
+      placeholder: |
+        1. Clonar repo
+        2. Configurar .env con TELEGRAM_BOT_TOKEN
+        3. Ejecutar `python monitor.py --dry-run`
+        4. Observar error...
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamiento esperado
+      description: Qué deberia pasar
+      placeholder: El monitor debería revisar todas las fuentes y mostrar alertas en dry-run...
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: He buscado issues existentes (abiertos y cerrados)
+          required: true
+        - label: He probado con `--dry-run --no-gemini` para aislar el problema
+          required: false
+        - label: El bug ocurre consistentemente (no es intermitente)
+          required: false
+        - label: He verificado que mis secrets de GitHub están configurados correctamente
+          required: false

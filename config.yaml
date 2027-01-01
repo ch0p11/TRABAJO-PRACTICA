@@ -1,0 +1,188 @@
+# Monitor de Empleabilidad Minera - Configuración
+# Copia este archivo a config.local.yaml para personalizar sin tocar el repo.
+# Las variables de entorno tienen prioridad sobre este archivo.
+
+# === Telegram (Obligatorio para alertas) ===
+telegram:
+  # Token del bot creado en @BotFather
+  bot_token: "${TELEGRAM_BOT_TOKEN}"
+  # Tu chat_id (el script lo detecta automáticamente si está vacío)
+  chat_id: "${TELEGRAM_CHAT_ID}"
+
+# === Gemini AI (Opcional - mejora clasificación y resúmenes) ===
+gemini:
+  api_key: "${GEMINI_API_KEY}"
+  model: "${GEMINI_MODEL:-gemini-2.5-flash}"
+  # Desactiva Gemini si no quieres usarlo (equivalente a --no-gemini)
+  enabled: true
+
+# === Fuentes: límites de detalle y páginas ===
+# Estos límites evitan saturar las APIs y reducir falsos positivos.
+sources:
+  # Chiletrabajos: búsqueda HTML + detalle JSON-LD
+  chiletrabajos:
+    max_details: ${CHILETRABAJOS_MAX_DETAILS:-8}
+    pages: ${CHILETRABAJOS_PAGES:-2}
+
+  # Computrabajo: HTML + detalle JSON-LD
+  computrabajo:
+    max_details: ${COMPUTRABAJO_MAX_DETAILS:-8}
+
+  # Laborum: API interna pública
+  laborum:
+    max_details: 0  # No consulta detalle individual
+
+  # Trabajando.com: Nuxt SSR + API detalle
+  trabajando:
+    max_details: ${TRABAJANDO_MAX_DETAILS:-8}
+
+  # LinkedIn: búsqueda pública de invitados
+  linkedin:
+    max_details: ${LINKEDIN_MAX_DETAILS:-8}
+
+  # FirstJob: portal SSR de primer empleo
+  firstjob:
+    max_details: ${FIRSTJOB_MAX_DETAILS:-12}
+    pages: ${FIRSTJOB_PAGES:-2}
+
+  # BNE: API pública del Estado
+  bne:
+    pages: ${BNE_PAGES:-2}
+
+  # Chile País Minero: WordPress REST API
+  chilepaisminero:
+    base_url: "${WP_BASE_URL:-https://chilepaisminero.com}"
+    category_slug: "${CATEGORY_SLUG:-trabajo-y-capacitacion}"
+    category_id: ${CMP_CATEGORY_ID:-100}
+    max_pages: 4
+    per_page: 50
+
+  # Portal Minero: API con token embebido
+  portalminero:
+    page_url: "https://www.portalminero.com/ofertas-laborales"
+    api_base: "https://rrhh.portalminero.com/api/v1"
+
+  # TrabajaEnMineria: agregador JSON
+  trabajaenmineria:
+    url: "https://trabajaenmineria.cl/data/jobs.json"
+    max_details: ${TRABAJAENMINERIA_MAX_DETAILS:-8}
+
+  # ConTuTalento: WordPress CPT
+  contutalento:
+    base_url: "https://contutalento.cl"
+    rest_base: "laboral"
+    per_page: 50
+    max_pages: 3
+
+  # Conecta CEIM: WordPress CPT
+  conectaceim:
+    base_url: "https://conecta.ceim.cl"
+    rest_base: "job-listings"
+    per_page: 50
+    max_pages: 3
+
+# === Filtros de clasificación (ajusta según tu perfil) ===
+filters:
+  # Palabras que indican trabajo de entrada (aprendiz/trainee/junior)
+  # El monitor ya tiene regex exhaustivas; esto es para referencia/extensión.
+  keywords_include:
+    - "aprendiz"
+    - "trainee"
+    - "junior"
+    - "graduado"
+    - "programa de graduados"
+    - "jovenes profesionales"
+    - "sin experiencia"
+    - "primer empleo"
+    - "recién egresado"
+    - "recién titulado"
+    - "entry level"
+    - "new graduate"
+    - "graduate program"
+
+  # Palabras que excluyen (roles operativos, otras carreras, etc.)
+  keywords_exclude:
+    - "operador"
+    - "mantenedor"
+    - "mantención"
+    - "mantenimiento"
+    - "técnico"
+    - "tecnica"
+    - "chofer"
+    - "conductor"
+    - "guardia"
+    - "vigilante"
+    - "ayudante"
+    - "auxiliar"
+    - "peon"
+    - "jornalero"
+    - "aseador"
+    - "soldador"
+    - "fresador"
+    - "tornero"
+    - "albañil"
+    - "gasfiter"
+    - "carpintero"
+    - "secretaria"
+    - "recepcionista"
+    - "call center"
+    - "contador"
+    - "administrativo"
+    - "marketing"
+    - "ventas"
+    - "vendedor"
+    - "recursos humanos"
+    - "psicologia"
+    - "geologia"
+    - "metalurgia"
+    - "ambiental"
+    - "datos"
+    - "analista de datos"
+    - "software"
+    - "devops"
+    - "frontend"
+    - "backend"
+
+  # Carreras objetivo (el monitor ya detecta "Ingeniería Civil en Minas")
+  # Agrega aquí variaciones específicas si es necesario.
+  target_careers:
+    - "ingeniería civil en minas"
+    - "ingeniería de minas"
+    - "ingeniero civil de minas"
+    - "ingeniero de minas"
+    - "mención minas"
+    - "mención minería"
+    - "ejecución en minas"
+    - "mining engineer"
+
+  # Años máximos de experiencia para considerar "entrada"
+  experience_max_years: 0
+
+# === Estado y deduplicación ===
+state:
+  file: "state/seen.json"
+  # Días hacia atrás para alertar en la primera corrida (luego solo nuevos)
+  first_run_alert_days: ${FIRST_RUN_ALERT_DAYS:-7}
+  # Máximo de items vistos a mantener en memoria
+  keep_seen: 15000
+  # Máximo de huellas de alertas para deduplicación cross-source
+  keep_alert_fingerprints: 8000
+
+# === Notificaciones multi-canal (futuro) ===
+# notifiers:
+#   - type: telegram
+#     chat_id: "${TELEGRAM_CHAT_ID}"
+#   - type: discord
+#     webhook_url: "${DISCORD_WEBHOOK_URL}"
+#   - type: email
+#     smtp_host: "smtp.gmail.com"
+#     smtp_port: 587
+#     username: "${EMAIL_USER}"
+#     password: "${EMAIL_PASS}"
+#     to: "${EMAIL_TO}"
+
+# === Logging ===
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  format: "[{timestamp}] {level}: {message}"
+  timestamp_format: "%Y-%m-%d %H:%M:%SZ"
