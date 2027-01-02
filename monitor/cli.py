@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Optional, List
 
 from monitor.orchestrator import MonitorOrchestrator
 
@@ -15,15 +14,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--dry-run", action="store_true", help="no envía alertas ni guarda estado")
     p.add_argument("--test", action="store_true", help="envía un mensaje de prueba a Telegram")
-    p.add_argument("--chat-id", action="store_true", help="detecta el chat_id a partir de mensajes al bot")
-    p.add_argument("--wait", type=int, default=120, help="segundos de espera para --chat-id (def. 120)")
-    p.add_argument("--reseed", action="store_true", help="marca lo publicado como visto sin alertar")
-    p.add_argument("--no-gemini", action="store_true", help="no usar Gemini aunque haya GEMINI_API_KEY")
-    p.add_argument("--no-start", action="store_true", help="no enviar el mensaje de bienvenida del primer run")
+    p.add_argument(
+        "--chat-id", action="store_true", help="detecta el chat_id a partir de mensajes al bot"
+    )
+    p.add_argument(
+        "--wait", type=int, default=120, help="segundos de espera para --chat-id (def. 120)"
+    )
+    p.add_argument(
+        "--reseed", action="store_true", help="marca lo publicado como visto sin alertar"
+    )
+    p.add_argument(
+        "--no-gemini", action="store_true", help="no usar Gemini aunque haya GEMINI_API_KEY"
+    )
+    p.add_argument(
+        "--no-start", action="store_true", help="no enviar el mensaje de bienvenida del primer run"
+    )
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     except Exception:

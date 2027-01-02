@@ -69,6 +69,10 @@ packages = ["monitor", "sources"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+format.quote-style = "double"
+format.indent-style = "space"
+
+[tool.ruff.lint]
 select = [
     "E",   # pycodestyle
     "F",   # pyflakes
@@ -87,12 +91,10 @@ ignore = [
 ]
 per-file-ignores = { "tests/*" = ["T201", "S101"] }
 fixable = ["I", "F", "E", "W", "UP", "C4"]
-format.quote-style = "double"
-format.indent-style = "space"
 
 [tool.ruff.lint.isort]
 known-first-party = ["monitor", "sources"]
-sections = ["FUTURE", "STDLIB", "THIRDPARTY", "FIRSTPARTY", "LOCALFOLDER"]
+sections = {FUTURE = [], STDLIB = [], THIRDPARTY = [], FIRSTPARTY = [], LOCALFOLDER = []}
 
 [tool.mypy]
 python_version = "3.10"

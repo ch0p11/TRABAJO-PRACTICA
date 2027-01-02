@@ -2,35 +2,34 @@
 
 from __future__ import annotations
 
+import os
 import re
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
 
 from sources.base import (
     SourceError,
-    _get,
-    _now_fields,
-    _is_foreign_location,
-    clean_html,
-    slugify,
-    make_item,
-    _detail_cap,
     _candidate_title_for_detail,
+    _detail_cap,
+    _get,
+    _is_foreign_location,
     _mining_hint,
-    log,
+    _now_fields,
+    clean_html,
+    make_item,
+    slugify,
 )
-
 
 _FIRSTJOB_QUERIES = ["trainee", "aprendiz", "junior", "graduado", "primer empleo"]
 
 
 def fetch_firstjob(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     max_pages = max(1, int(config.get("firstjob_pages") or os.getenv("FIRSTJOB_PAGES", "2")))
-    cards: Dict[str, Dict[str, Any]] = {}
+    cards: dict[str, dict[str, Any]] = {}
     ok_calls = 0
     last_error = ""
 
@@ -88,7 +87,7 @@ def fetch_firstjob(
     if ok_calls == 0:
         raise SourceError(last_error or "no se pudo consultar FirstJob")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for c in cards.values():
         if _is_foreign_location(c["location"]):
             continue
@@ -142,6 +141,3 @@ def fetch_firstjob(
                 ),
             ).strip()
     return items
-
-
-import os

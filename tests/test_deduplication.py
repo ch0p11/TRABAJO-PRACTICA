@@ -1,7 +1,6 @@
 """Tests for deduplication utilities."""
 
-import pytest
-from monitor import canonical_url, alert_fingerprint_keys
+from monitor import alert_fingerprint_keys, canonical_url
 
 
 class TestCanonicalUrl:
@@ -35,16 +34,36 @@ class TestAlertFingerprintKeys:
     """Tests for cross-source alert deduplication."""
 
     def test_same_url_generates_same_fingerprint(self):
-        item1 = {"title": "Ingeniero Junior", "company": "Codelco", "location": "Calama", "link": "https://ejemplo.cl/1"}
-        item2 = {"title": "Ingeniero Junior", "company": "Codelco", "location": "Antofagasta", "link": "https://otro.cl/2"}
+        item1 = {
+            "title": "Ingeniero Junior",
+            "company": "Codelco",
+            "location": "Calama",
+            "link": "https://ejemplo.cl/1",
+        }
+        item2 = {
+            "title": "Ingeniero Junior",
+            "company": "Codelco",
+            "location": "Antofagasta",
+            "link": "https://otro.cl/2",
+        }
         # Same title + company = same fingerprint (cross-source dedup)
         keys1 = alert_fingerprint_keys(item1)
         keys2 = alert_fingerprint_keys(item2)
         assert any(k in keys2 for k in keys1 if k.startswith("t:"))
 
     def test_same_company_title_generates_same_fingerprint(self):
-        item1 = {"title": "Ingeniero Junior Mina", "company": "Codelco", "location": "Calama", "link": "https://ejemplo.cl/1"}
-        item2 = {"title": "Ingeniero Junior Mina", "company": "Codelco", "location": "Antofagasta", "link": "https://otro.cl/2"}
+        item1 = {
+            "title": "Ingeniero Junior Mina",
+            "company": "Codelco",
+            "location": "Calama",
+            "link": "https://ejemplo.cl/1",
+        }
+        item2 = {
+            "title": "Ingeniero Junior Mina",
+            "company": "Codelco",
+            "location": "Antofagasta",
+            "link": "https://otro.cl/2",
+        }
         keys1 = alert_fingerprint_keys(item1)
         keys2 = alert_fingerprint_keys(item2)
         common = set(keys1) & set(keys2)
@@ -52,14 +71,29 @@ class TestAlertFingerprintKeys:
 
     def test_generic_company_not_used_for_fingerprint(self):
         """Generic company names should not generate title+company fingerprints."""
-        item = {"title": "Ingeniero Junior", "company": "Confidencial", "location": "Calama", "link": "https://ejemplo.cl/1"}
+        item = {
+            "title": "Ingeniero Junior",
+            "company": "Confidencial",
+            "location": "Calama",
+            "link": "https://ejemplo.cl/1",
+        }
         keys = alert_fingerprint_keys(item)
         # Should only have URL-based fingerprint
         assert all(k.startswith("u:") for k in keys)
 
     def test_different_companies_different_fingerprints(self):
-        item1 = {"title": "Ingeniero Junior", "company": "Codelco", "location": "Calama", "link": "https://ejemplo.cl/1"}
-        item2 = {"title": "Ingeniero Junior", "company": "BHP", "location": "Calama", "link": "https://ejemplo.cl/2"}
+        item1 = {
+            "title": "Ingeniero Junior",
+            "company": "Codelco",
+            "location": "Calama",
+            "link": "https://ejemplo.cl/1",
+        }
+        item2 = {
+            "title": "Ingeniero Junior",
+            "company": "BHP",
+            "location": "Calama",
+            "link": "https://ejemplo.cl/2",
+        }
         keys1 = alert_fingerprint_keys(item1)
         keys2 = alert_fingerprint_keys(item2)
         common = set(keys1) & set(keys2)
@@ -67,8 +101,18 @@ class TestAlertFingerprintKeys:
 
     def test_url_fingerprint_consistency(self):
         """Same canonical URL should generate same fingerprint."""
-        item1 = {"title": "A", "company": "X", "location": "L", "link": "https://www.ejemplo.cl/oferta/123"}
-        item2 = {"title": "B", "company": "Y", "location": "M", "link": "http://ejemplo.cl/oferta/123/"}
+        item1 = {
+            "title": "A",
+            "company": "X",
+            "location": "L",
+            "link": "https://www.ejemplo.cl/oferta/123",
+        }
+        item2 = {
+            "title": "B",
+            "company": "Y",
+            "location": "M",
+            "link": "http://ejemplo.cl/oferta/123/",
+        }
         keys1 = alert_fingerprint_keys(item1)
         keys2 = alert_fingerprint_keys(item2)
         common = set(keys1) & set(keys2)

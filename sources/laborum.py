@@ -3,31 +3,29 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 
 from sources.base import (
     SourceError,
-    _get,
-    _parse_datetime_flexible,
     _fields_from_local,
-    _now_fields,
     _is_foreign_location,
+    _now_fields,
+    _parse_datetime_flexible,
     clean_html,
     make_item,
-    log,
 )
 
 
 def fetch_laborum(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     api_url = "https://www.laborum.cl/api/avisos/searchV2"
     area = "mineria-petroleo-y-gas"
     # Solo trabajo de entrada; las búsquedas de práctica/memoria se quitaron
     # porque el usuario ya encontró práctica (2026-12-31).
-    requests_spec: List[tuple[str, List[Dict[str, str]], int]] = [
+    requests_spec: list[tuple[str, list[dict[str, str]], int]] = [
         ("trainee", [{"id": "area", "value": area}], 30),
         ("aprendiz", [{"id": "area", "value": area}], 30),
         ("junior", [{"id": "area", "value": area}], 30),
@@ -47,7 +45,7 @@ def fetch_laborum(
         "x-pre-session-token": str(uuid.uuid4()),
     }
 
-    raw_by_id: Dict[str, Dict[str, Any]] = {}
+    raw_by_id: dict[str, dict[str, Any]] = {}
     ok_calls = 0
     last_error = ""
     for query, filtros, page_size in requests_spec:
@@ -81,7 +79,7 @@ def fetch_laborum(
     if ok_calls == 0:
         raise SourceError(last_error or "no se pudo consultar Laborum")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for rid, raw in raw_by_id.items():
         empresa = raw.get("empresa")
         if isinstance(empresa, dict):
@@ -90,17 +88,17 @@ def fetch_laborum(
             company = str(empresa or "")
         loc = raw.get("localizacion")
         if isinstance(loc, dict):
-            location = (
-                loc.get("nombre")
-                or loc.get("name")
-                or ", ".join(str(loc.get(k) or "") for k in ("comuna", "region", "pais") if loc.get(k))
-            )
+            location = loc.get("nombre") or loc.get("name")
+            if not location:
+                parts = [str(loc.get(k) or "") for k in ("comuna", "region", "pais") if loc.get(k)]
+                location = ", ".join(parts)
         else:
             location = str(loc or "")
         if _is_foreign_location(location):
             continue
 
-        dt = _parse_datetime_flexible(raw.get("fechaHoraPublicacion") or raw.get("fechaPublicacion"))
+        date_raw = raw.get("fechaHoraPublicacion") or raw.get("fechaPublicacion")
+        dt = _parse_datetime_flexible(date_raw)
         if dt is not None:
             date_local, date_gmt = _fields_from_local(dt)
         else:

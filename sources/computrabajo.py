@@ -4,31 +4,27 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
 
 from sources.base import (
     SourceError,
-    _get,
-    _parse_datetime_flexible,
-    _fields_from_local,
-    _date_only_fields,
-    _parse_relative_date,
-    _is_foreign_location,
+    _candidate_title_for_detail,
     _chile_tz,
+    _date_only_fields,
+    _detail_cap,
+    _fetch_jobposting_ld,
+    _fields_from_local,
+    _get,
+    _location_from_jobposting,
+    _mining_hint,
     _now_fields,
+    _parse_relative_date,
     clean_html,
     make_item,
-    _fetch_jobposting_ld,
-    _location_from_jobposting,
-    _detail_cap,
-    _candidate_title_for_detail,
-    _mining_hint,
-    log,
 )
-
 
 # Palabras de entrada en búsqueda simple
 _ENTRY_LOCAL_RE = re.compile(
@@ -42,21 +38,21 @@ _MINING_CAREER_LOCAL_RE = re.compile(
 )
 # Carreras/áreas ajenas a minería
 _NON_ENGINEERING_LOCAL_RE = re.compile(
-    r"recursos?\s+humanos|rr\.?\s?hh|\bhr\b|contab|contador|auditor|finanz|administra|marketing|publicidad|"
-    r"comercial|ventas?|vendedor|juridic|legal|abogad|derecho|psicolog|prevencion|seguridad|"
-    r"guardia|vigilante|sostenibilidad|medio ambiente|ambiental|"
-    r"analista de datos|analitica de datos|ciencia de datos|data analyst|business intelligence|big data|"
-    r"formacion corporativa|liderazgo|capacitacion|desarrollo organizacional|"
-    r"informatic|computacion|soporte ti|tecnologias de la informacion|diseno grafico|"
-    r"gestion\s+documental|investigacion\s+de\s+mercado|transformacion\s+digital|"
-    r"secretari|recepcion|call center|atencion al cliente|reclutamiento|seleccion|asistente|"
-    r"comunicaciones|periodismo|cocin\w*|garzon\w*|barista|gastronom|nutricion|veterinar|"
-    r"enfermer|kinesiolog|educacion|docencia|geolog|arquitectur|logistic|adquisiciones|"
-    r"compras|abastecimiento|operador|mantenedor|mantencion|mantenimiento|tecnico|tecnica|"
-    r"muestrero|chofer|conductor|repartidor|ayudante|auxiliar|aseo|bodega|"
-    r"soldador|soldadura|albanil|gasfiter|carpinter|fresador|tornero|topograf|metalurg|"
-    r"human resources|accounting|finance|marketing|sales|"
-    r"legal|communications|geology|logistics|procurement|administration|safety"
+    r"recursos?\s+humanos|rr\.?\s?hh|\bhr\b|contab|contador|auditor|finanz|administra|"
+    r"marketing|publicidad|comercial|ventas?|vendedor|juridic|legal|abogad|derecho|"
+    r"psicolog|prevencion|seguridad|guardia|vigilante|sostenibilidad|medio ambiente|"
+    r"ambiental|analista de datos|analitica de datos|ciencia de datos|data analyst|"
+    r"business intelligence|big data|formacion corporativa|liderazgo|capacitacion|"
+    r"desarrollo organizacional|informatic|computacion|soporte ti|tecnologias de la "
+    r"informacion|diseno grafico|gestion\s+documental|investigacion\s+de\s+mercado|"
+    r"transformacion\s+digital|secretari|recepcion|call center|atencion al cliente|"
+    r"reclutamiento|seleccion|asistente|comunicaciones|periodismo|cocin\w*|garzon\w*|"
+    r"barista|gastronom|nutricion|veterinar|enfermer|kinesiolog|educacion|docencia|"
+    r"geolog|arquitectur|logistic|adquisiciones|compras|abastecimiento|operador|"
+    r"mantenedor|mantencion|mantenimiento|tecnico|tecnica|muestrero|chofer|conductor|"
+    r"repartidor|ayudante|auxiliar|aseo|bodega|soldador|soldadura|albanil|gasfiter|"
+    r"carpinter|fresador|tornero|topograf|metalurg|human resources|accounting|finance|"
+    r"marketing|sales|legal|communications|geology|logistics|procurement|administration|safety"
 )
 # Otras ingenierías/especialidades
 _OTHER_ENGINEERING_LOCAL_RE = re.compile(
@@ -66,7 +62,7 @@ _OTHER_ENGINEERING_LOCAL_RE = re.compile(
 )
 
 
-def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Dict[str, Any]]:
+def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> dict[str, Any] | None:
     try:
         resp = _get(sess, link, timeout=20)
     except Exception:
@@ -74,7 +70,7 @@ def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Di
     if resp.status_code >= 400:
         return None
     soup = BeautifulSoup(resp.text, "html.parser")
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     obj = _fetch_jobposting_ld(soup)
     if obj:
         out["title"] = clean_html(obj.get("title"))
@@ -88,7 +84,8 @@ def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Di
             out["date_posted"] = date_posted[:10]
     if not out.get("description"):
         el = soup.select_one(
-            "[data-testid='job-description'], .description_offer, .box_description, .offer-description, article"
+            "[data-testid='job-description'], .description_offer, "
+            ".box_description, .offer-description, article"
         )
         if el:
             out["description"] = clean_html(el.get_text(" ", strip=True))
@@ -96,8 +93,8 @@ def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Di
 
 
 def fetch_computrabajo(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     # Sin slugs de práctica/memoria: el monitor solo busca trabajo de entrada
     # (aprendiz/trainee/junior/sin experiencia) desde el 2026-12-31.
     slugs = [
@@ -109,7 +106,7 @@ def fetch_computrabajo(
         "trabajo-de-sin-experiencia",
     ]
     base = "https://cl.computrabajo.com/"
-    cards: Dict[str, Dict[str, Any]] = {}
+    cards: dict[str, dict[str, Any]] = {}
     ok_pages = 0
     last_error = ""
 
@@ -130,7 +127,8 @@ def fetch_computrabajo(
             a = h.find("a", href=True) if h else None  # type: ignore[call-arg]
             if not a:
                 continue
-            title = clean_html(a.get_text(" ", strip=True).replace("Postulado", "").replace("Vista", ""))  # type: ignore[union-attr]
+            txt = a.get_text(" ", strip=True).replace("Postulado", "").replace("Vista", "")  # type: ignore[union-attr]
+            title = clean_html(txt)
             href = a.get("href", "")  # type: ignore[union-attr]
             if not href:
                 continue
@@ -173,11 +171,11 @@ def fetch_computrabajo(
     if ok_pages == 0 and not cards:
         raise SourceError(last_error or "no se pudo consultar Computrabajo")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     details_done = 0
     enrich = bool(config.get("enrich", True))
     max_details = _detail_cap(config, "computrabajo_max_details", "COMPUTRABAJO_MAX_DETAILS", 8)
-    detail_for: Dict[str, Dict[str, Any]] = {}
+    detail_for: dict[str, dict[str, Any]] = {}
     if enrich and max_details > 0:
         # Primero los avisos con pinta minera; el resto solo si sobra cupo.
         candidates = [
@@ -194,7 +192,7 @@ def fetch_computrabajo(
     for cid, c in cards.items():
         title = c["title"]
         description = ""
-        detail_data: Optional[Dict[str, Any]] = detail_for.get(cid)
+        detail_data: dict[str, Any] | None = detail_for.get(cid)
         if detail_data:
             title = detail_data.get("title") or title
             company = detail_data.get("company") or c["company"]

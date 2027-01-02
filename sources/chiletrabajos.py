@@ -3,28 +3,27 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
 
 from sources.base import (
     SourceError,
-    _get,
-    _parse_datetime_flexible,
-    _fields_from_local,
-    _now_fields,
-    _is_foreign_location,
+    _candidate_title_for_detail,
+    _detail_cap,
     _fetch_jobposting_detail,
+    _fields_from_local,
+    _get,
+    _is_foreign_location,
+    _mining_hint,
+    _now_fields,
+    _parse_datetime_flexible,
     clean_html,
     make_item,
-    _detail_cap,
-    _candidate_title_for_detail,
-    _mining_hint,
-    log,
 )
-
 
 # Palabras de entrada en búsqueda simple (el buscador trata las frases largas
 # como coincidencia exacta y suelen dar 0 resultados; por eso una palabra).
@@ -32,7 +31,7 @@ _CHILETRABAJOS_QUERIES = ["trainee", "aprendiz", "graduado", "junior"]
 _CHILETRABAJOS_PAGE_SIZE = 30
 
 
-def _chiletrabajos_card(card: Any) -> Optional[Dict[str, Any]]:
+def _chiletrabajos_card(card: Any) -> dict[str, Any] | None:
     a = card.select_one("h2.title a[href]") or card.find("a", href=re.compile(r"/trabajo/"))
     if not a or not a.get("href"):
         return None
@@ -40,7 +39,10 @@ def _chiletrabajos_card(card: Any) -> Optional[Dict[str, Any]]:
     if link.startswith("/"):
         link = "https://www.chiletrabajos.cl" + link
     m_id = re.search(r"-(\d{5,})(?:$|[/?#])", link)
-    jid = m_id.group(1) if m_id else hashlib.sha1(link.encode("utf-8", errors="replace")).hexdigest()[:16]
+    if m_id:
+        jid = m_id.group(1)
+    else:
+        jid = hashlib.sha1(link.encode("utf-8", errors="replace")).hexdigest()[:16]
     title = clean_html(a.get_text(" ", strip=True))
     if not title:
         return None
@@ -80,10 +82,11 @@ def _chiletrabajos_card(card: Any) -> Optional[Dict[str, Any]]:
 
 
 def fetch_chiletrabajos(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
-    max_pages = max(1, int(config.get("chiletrabajos_pages") or os.getenv("CHILETRABAJOS_PAGES", "2")))
-    cards: Dict[str, Dict[str, Any]] = {}
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
+    pages = config.get("chiletrabajos_pages") or os.getenv("CHILETRABAJOS_PAGES", "2")
+    max_pages = max(1, int(pages))
+    cards: dict[str, dict[str, Any]] = {}
     ok_calls = 0
     last_error = ""
 
@@ -108,7 +111,11 @@ def fetch_chiletrabajos(
                 break
             ok_calls += 1
             soup = BeautifulSoup(resp.text, "html.parser")
-            page_cards = [c for c in (_chiletrabajos_card(el) for el in soup.select("div.job-item")) if c]
+            page_cards = [
+                c
+                for c in (_chiletrabajos_card(el) for el in soup.select("div.job-item"))
+                if c
+            ]
             if not page_cards:
                 break
             new_in_page = 0
@@ -124,7 +131,7 @@ def fetch_chiletrabajos(
     if ok_calls == 0:
         raise SourceError(last_error or "no se pudo consultar Chiletrabajos")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for c in cards.values():
         if _is_foreign_location(c["location"]):
             continue
@@ -180,7 +187,3 @@ def fetch_chiletrabajos(
                 ),
             ).strip()
     return items
-
-
-# Import os for config
-import os

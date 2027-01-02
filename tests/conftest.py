@@ -1,7 +1,8 @@
 """Shared test fixtures and configuration."""
 
-import pytest
 from unittest.mock import Mock
+
+import pytest
 import requests
 
 

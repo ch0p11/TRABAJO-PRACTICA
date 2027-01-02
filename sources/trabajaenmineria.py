@@ -3,30 +3,29 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 
 from sources.base import (
     SourceError,
-    _get,
+    _candidate_title_for_detail,
     _check_json_response,
+    _detail_cap,
+    _fetch_jobposting_detail,
     _fields_from_iso,
-    _now_fields,
+    _get,
     _is_foreign_location,
+    _mining_hint,
+    _now_fields,
     clean_html,
     make_item,
-    _fetch_jobposting_detail,
-    _detail_cap,
-    _candidate_title_for_detail,
-    _mining_hint,
-    log,
 )
 
 
 def fetch_trabajaenmineria(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     url = "https://trabajaenmineria.cl/data/jobs.json"
     resp = _get(sess, url, timeout=35)
     data = _check_json_response(resp, url)
@@ -34,8 +33,8 @@ def fetch_trabajaenmineria(
     if not isinstance(jobs, list):
         raise SourceError("respuesta inesperada de TrabajaEnMineria")
 
-    items: List[Dict[str, Any]] = []
-    extras_by_id: Dict[str, str] = {}
+    items: list[dict[str, Any]] = []
+    extras_by_id: dict[str, str] = {}
     for raw in jobs:
         if not isinstance(raw, dict):
             continue

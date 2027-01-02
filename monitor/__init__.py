@@ -2,29 +2,36 @@
 
 from __future__ import annotations
 
-from monitor.cli import main, log
-from monitor.config import config, Config
 from monitor.classifier import ClassifierEngine
-from monitor.orchestrator import MonitorOrchestrator
-from monitor.state import (
-    load_state, save_state, empty_state, STATE_VERSION,
-    state_key, alert_fingerprint_keys, KEEP_SEEN, KEEP_ALERT_FINGERPRINTS
-)
-from monitor.telegram import (
-    send_telegram_message,
-    test_telegram,
-    detect_chat_id,
-    format_alert,
-    TelegramError,
-)
-from monitor.patterns import ClassifierPatterns
-
-# Backward compatibility - re-exportar desde monitor.state
-from monitor.state import DEFAULT_STATE_FILE, FIRST_RUN_ALERT_DAYS
 
 # Backward compatibility - re-exportar desde monitor.classifier
 # (deterministic_decision ahora es método de ClassifierEngine)
 from monitor.classifier import ClassifierEngine as _ClassifierEngine
+from monitor.cli import log, main
+from monitor.config import Config, config
+from monitor.orchestrator import MonitorOrchestrator
+from monitor.patterns import ClassifierPatterns
+
+# Backward compatibility - re-exportar desde monitor.state
+from monitor.state import (
+    DEFAULT_STATE_FILE,
+    FIRST_RUN_ALERT_DAYS,
+    KEEP_ALERT_FINGERPRINTS,
+    KEEP_SEEN,
+    STATE_VERSION,
+    alert_fingerprint_keys,
+    empty_state,
+    load_state,
+    save_state,
+    state_key,
+)
+from monitor.telegram import (
+    TelegramError,
+    detect_chat_id,
+    format_alert,
+    send_telegram_message,
+    test_telegram,
+)
 
 __version__ = "1.3.0"
 __all__ = [

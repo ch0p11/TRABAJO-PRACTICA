@@ -48,7 +48,9 @@ class ClassifierPatterns:
     PRACTICE_GENERIC_RE: ClassVar[re.Pattern] = re.compile(
         r"\bpractic(?:a|as|ante|antes)\b|\bmemorist|\bmemorias?\s+de\s+titulo"
     )
-    LISTING_TITLE_PRACTICE_RE: ClassVar[re.Pattern] = re.compile(r"\bmemorias?\b|\bintern(?:ship)?s?\b")
+    LISTING_TITLE_PRACTICE_RE: ClassVar[re.Pattern] = re.compile(
+        r"\bmemorias?\b|\bintern(?:ship)?s?\b"
+    )
     PRACTICE_PROGRAM_RE: ClassVar[re.Pattern] = re.compile(
         r"(?:"
         r"practicas?\s+(?:y\s+memorias?|profesional(?:es)?|pagadas?|de\s+verano|de\s+invierno)\b"
@@ -158,7 +160,8 @@ class ClassifierPatterns:
         r"obras\s+civiles|construccion\w*|hormigon|concreto|"
         r"impermeabiliz\w*|albanil\w*|gasfiter\w*|carpinter\w*|encofrador\w*|armador\w*|montajista|"
         r"logistic\w*|adquisiciones|compras?|abastecimiento|bodega\w*|bodeguer\w*|"
-        r"dibujante|delineante|dibujo\s+tecnico|cadista|desarrollador|software|full[ -]?stack|frontend|backend|devops|ciberseguridad|"
+        r"dibujante|delineante|dibujo\s+tecnico|cadista|desarrollador|software|"
+        r"full[ -]?stack|frontend|backend|devops|ciberseguridad|"
         r"guardia(?:s)?|vigilante(?:s)?|agente\s+de\s+seguridad|"
         r"operador(?:a|es|as)?|mantenedor(?:a|es|as)?|mantencion|mantenimiento|"
         r"tecnic[oa]s?(?:\s*/\s*[ao])?\s+(?:(?:universitari[oa]s?|de\s+nivel\s+superior|"
@@ -241,7 +244,7 @@ class ClassifierPatterns:
     )
 
     @classmethod
-    def default(cls) -> "ClassifierPatterns":
+    def default(cls) -> ClassifierPatterns:
         return cls()
 
     def simplify_gender(self, folded: str) -> str:

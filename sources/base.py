@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import html
 import json
 import os
 import re
-import sys
-import time
 import unicodedata
-import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
@@ -83,7 +79,7 @@ def _iso_utc(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _fields_from_local(dt: datetime) -> Tuple[str, str]:
+def _fields_from_local(dt: datetime) -> tuple[str, str]:
     """Convierte una fecha/hora local chilena (naive) a (local, UTC)."""
     if dt.tzinfo is None:
         aware = dt.replace(tzinfo=_chile_tz())
@@ -92,7 +88,7 @@ def _fields_from_local(dt: datetime) -> Tuple[str, str]:
     return aware.strftime("%Y-%m-%d %H:%M"), _iso_utc(aware)
 
 
-def _fields_from_iso(value: str) -> Tuple[str, str]:
+def _fields_from_iso(value: str) -> tuple[str, str]:
     """Convierte un ISO 8601 (con o sin offset) a (hora local Chile, UTC)."""
     try:
         dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
@@ -105,13 +101,13 @@ def _fields_from_iso(value: str) -> Tuple[str, str]:
     return local.strftime("%Y-%m-%d %H:%M"), utc.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _now_fields() -> Tuple[str, str]:
+def _now_fields() -> tuple[str, str]:
     now = _now_utc()
     local = now.astimezone(_chile_tz())
     return local.strftime("%Y-%m-%d %H:%M"), now.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _parse_datetime_flexible(value: Any) -> Optional[datetime]:
+def _parse_datetime_flexible(value: Any) -> datetime | None:
     """Parsea fechas usuales de portales chilenos; devuelve datetime naive local."""
     if value is None:
         return None
@@ -159,7 +155,7 @@ def _parse_datetime_flexible(value: Any) -> Optional[datetime]:
     return None
 
 
-def _date_only_fields(value: str) -> Tuple[str, str]:
+def _date_only_fields(value: str) -> tuple[str, str]:
     """Para fechas sin hora (YYYY-MM-DD), devuelve (fecha, fechaT00:00:00)."""
     m = re.match(r"^(\d{4}-\d{2}-\d{2})", str(value or "").strip())
     if not m:
@@ -168,7 +164,7 @@ def _date_only_fields(value: str) -> Tuple[str, str]:
     return date, f"{date}T00:00:00"
 
 
-def _parse_relative_date(text: Any) -> Optional[datetime]:
+def _parse_relative_date(text: Any) -> datetime | None:
     """Interpreta 'Hace 39 minutos', 'Hace 2 días', etc. Devuelve UTC aware."""
     s = fold(text)
     if not s:
@@ -193,7 +189,7 @@ def _parse_relative_date(text: Any) -> Optional[datetime]:
     return _now_utc() - delta
 
 
-def parse_gmt(value: str) -> Optional[datetime]:
+def parse_gmt(value: str) -> datetime | None:
     """Parsea fecha GMT ISO 8601 a datetime UTC aware."""
     if not value:
         return None
@@ -239,7 +235,9 @@ def build_http_session(retries: int = 2, retry_403: bool = False) -> requests.Se
     return sess
 
 
-def _get(sess: requests.Session, url: str, *, timeout: int = DEFAULT_TIMEOUT, **kwargs: Any) -> requests.Response:
+def _get(
+    sess: requests.Session, url: str, *, timeout: int = DEFAULT_TIMEOUT, **kwargs: Any
+) -> requests.Response:
     try:
         return sess.get(url, timeout=timeout, **kwargs)
     except requests.RequestException as exc:
@@ -276,7 +274,7 @@ def make_item(
     is_listing: bool = True,
     extra_text: str = "",
     published_text: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     title_s = clean_html(title)
     company_s = clean_html(company)
     location_s = clean_html(location)
@@ -290,7 +288,9 @@ def make_item(
     if content_s:
         # Evitar duplicar el extracto cuando es el inicio del contenido.
         ex_core = excerpt_s[:200]
-        if excerpt_s and not (excerpt_s in content_s or (ex_core and content_s.startswith(ex_core))):
+        if excerpt_s and not (
+            excerpt_s in content_s or (ex_core and content_s.startswith(ex_core))
+        ):
             parts.append(excerpt_s)
         parts.append(content_s)
     else:
@@ -330,7 +330,11 @@ def _is_foreign_location(location: Any) -> bool:
         return False
     if re.search(r"\bchile\b", folded):
         # "Santiago del Estero" no es Chile, pero "Santiago, Chile" sí.
-        return bool(re.search(r"peru|argentina|australia|bolivia|brasil|mexico|estados\s+unidos|canada|espana", folded))
+        non_chile = (
+            r"peru|argentina|australia|bolivia|brasil|mexico|"
+            r"estados\s+unidos|canada|espana"
+        )
+        return bool(re.search(non_chile, folded))
     return bool(_NON_CHILE_RE.search(folded))
 
 
@@ -366,13 +370,13 @@ def _company_from_title(title: str) -> str:
 
 
 def _normalize_wp_post(
-    raw: Dict[str, Any],
+    raw: dict[str, Any],
     *,
     source_id: str,
     source_name: str,
     is_listing: bool,
     extract_company: bool = False,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     try:
         item_id = raw.get("id")
         if item_id is None:
@@ -401,7 +405,7 @@ def _normalize_wp_post(
         return None
 
 
-def _wp_get_json(sess: requests.Session, url: str, params: Dict[str, Any], label: str) -> Any:
+def _wp_get_json(sess: requests.Session, url: str, params: dict[str, Any], label: str) -> Any:
     resp = _get(sess, url, params=params, headers={"Accept": "application/json, text/plain, */*"})
     if resp.status_code >= 400:
         raise SourceError(
@@ -420,11 +424,11 @@ def _fetch_wp_cpt(
     rest_base: str,
     source_id: str,
     source_name: str,
-    known_ids: Set[str],
+    known_ids: set[str],
     per_page: int = 50,
     max_pages: int = 3,
-) -> List[Dict[str, Any]]:
-    items: List[Dict[str, Any]] = []
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
     for page in range(1, max_pages + 1):
         batch = _wp_get_json(
             sess,
@@ -464,7 +468,7 @@ def _fetch_wp_cpt(
 # JSON-LD JobPosting extraction (shared)
 # --------------------------------------------------------------------------
 
-def _fetch_jobposting_ld(soup: BeautifulSoup) -> Optional[Dict[str, Any]]:
+def _fetch_jobposting_ld(soup: BeautifulSoup) -> dict[str, Any] | None:
     for sc in soup.find_all("script", type="application/ld+json"):
         raw = sc.string or sc.get_text() or ""
         if not raw.strip():
@@ -473,7 +477,7 @@ def _fetch_jobposting_ld(soup: BeautifulSoup) -> Optional[Dict[str, Any]]:
             data = json.loads(raw)
         except Exception:
             continue
-        objs: List[Any] = []
+        objs: list[Any] = []
         if isinstance(data, list):
             objs = data
         elif isinstance(data, dict):
@@ -490,7 +494,7 @@ def _fetch_jobposting_ld(soup: BeautifulSoup) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _location_from_jobposting(obj: Dict[str, Any]) -> str:
+def _location_from_jobposting(obj: dict[str, Any]) -> str:
     loc = obj.get("jobLocation")
     if isinstance(loc, list):
         loc = loc[0] if loc else None
@@ -509,7 +513,7 @@ def _location_from_jobposting(obj: Dict[str, Any]) -> str:
     return clean_html(loc.get("name"))
 
 
-def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict[str, Any]]:
+def _fetch_jobposting_detail(sess: requests.Session, link: str) -> dict[str, Any] | None:
     """Lee el JSON-LD JobPosting de una oferta externa (Chiletrabajos, Finning, etc.).
 
     Se usa para avisos de TrabajaEnMineria cuyo jobs.json trae un extracto corto.
@@ -525,7 +529,7 @@ def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict
     obj = _fetch_jobposting_ld(soup)
     if not obj:
         return None
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     description = clean_html(obj.get("description"))
     if not description:
         return None
@@ -538,7 +542,8 @@ def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict
     if not title:
         og = soup.find("meta", property="og:title")
         if og and og.get("content"):  # type: ignore[union-attr]
-            title = re.sub(r"\s*[|\-–—]\s*Chiletrabajos\s*$", "", clean_html(og["content"]), flags=re.I)  # type: ignore[index]
+            content = clean_html(og["content"])  # type: ignore[index]
+            title = re.sub(r"\s*[|\-–—]\s*Chiletrabajos\s*$", "", content, flags=re.I)
     if title:
         out["title"] = title
     org = obj.get("hiringOrganization")
@@ -556,7 +561,7 @@ def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict
 # Config helpers
 # --------------------------------------------------------------------------
 
-def _detail_cap(config: Dict[str, Any], key: str, env_name: str, default: int = 8) -> int:
+def _detail_cap(config: dict[str, Any], key: str, env_name: str, default: int = 8) -> int:
     raw = config.get(key)
     if raw in (None, ""):
         raw = os.getenv(env_name, str(default))
@@ -585,16 +590,17 @@ _MINING_CAREER_LOCAL_RE = re.compile(
 # Carreras/áreas ajenas a minería que nunca ameritan consultar el detalle
 # (salvo que el título mencione explícitamente la carrera minera).
 _NON_ENGINEERING_LOCAL_RE = re.compile(
-    r"recursos?\s+humanos|rr\.?\s?hh|\bhr\b|contab|contador|auditor|finanz|administra|marketing|publicidad|"
-    r"comercial|ventas?|vendedor|juridic|legal|abogad|derecho|psicolog|prevencion|seguridad|"
-    r"guardia|vigilante|sostenibilidad|medio ambiente|ambiental|"
-    r"analista de datos|analitica de datos|ciencia de datos|data analyst|business intelligence|big data|"
-    r"formacion corporativa|liderazgo|capacitacion|desarrollo organizacional|"
-    r"informatic|computacion|soporte ti|tecnologias de la informacion|diseno grafico|"
-    r"gestion\s+documental|investigacion\s+de\s+mercado|transformacion\s+digital|"
-    r"secretari|recepcion|call center|atencion al cliente|reclutamiento|seleccion|asistente|"
-    r"comunicaciones|periodismo|cocin\w*|garzon\w*|barista|gastronom|nutricion|veterinar|"
-    r"enfermer|kinesiolog|educacion|docencia|geolog|arquitectur|logistic|adquisiciones|"
+    r"recursos?\s+humanos|rr\.?\s?hh|\bhr\b|contab|contador|auditor|finanz|administra|"
+    r"marketing|publicidad|comercial|ventas?|vendedor|juridic|legal|abogad|derecho|"
+    r"psicolog|prevencion|seguridad|guardia|vigilante|sostenibilidad|medio ambiente|"
+    r"ambiental|analista de datos|analitica de datos|ciencia de datos|data analyst|"
+    r"business intelligence|big data|formacion corporativa|liderazgo|capacitacion|"
+    r"desarrollo organizacional|informatic|computacion|soporte ti|tecnologias de la "
+    r"informacion|diseno grafico|gestion\s+documental|investigacion\s+de\s+mercado|"
+    r"transformacion\s+digital|secretari|recepcion|call center|atencion al cliente|"
+    r"reclutamiento|seleccion|asistente|comunicaciones|periodismo|cocin\w*|garzon\w*|"
+    r"barista|gastronom|nutricion|veterinar|enfermer|kinesiolog|educacion|docencia|"
+    r"geolog|arquitectur|logistic|adquisiciones|"
     r"compras|abastecimiento|operador|mantenedor|mantencion|mantenimiento|tecnico|tecnica|"
     r"muestrero|chofer|conductor|repartidor|ayudante|auxiliar|aseo|bodega|"
     r"soldador|soldadura|albanil|gasfiter|carpinter|fresador|tornero|topograf|metalurg|"
@@ -652,7 +658,12 @@ class BaseSource(ABC):
         self.retry_403 = retry_403
 
     @abstractmethod
-    def fetch(self, session: requests.Session, known_ids: Set[str], config: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def fetch(
+        self,
+        session: requests.Session,
+        known_ids: set[str],
+        config: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         pass
 
     def build_session(self) -> requests.Session:

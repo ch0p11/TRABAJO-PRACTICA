@@ -1,6 +1,5 @@
 """Tests for the deterministic classifier (deterministic_decision)."""
 
-import pytest
 from monitor import deterministic_decision
 
 
@@ -119,7 +118,10 @@ class TestExclusions:
         }
         decision = deterministic_decision(post)
         assert decision["relevante"] is False
-        assert "operador" in decision["motivo"].lower() or "carrera/área ajena" in decision["motivo"]
+        assert (
+            "operador" in decision["motivo"].lower()
+            or "carrera/área ajena" in decision["motivo"]
+        )
 
     def test_tecnico_excluded(self):
         post = {
@@ -212,7 +214,10 @@ class TestNewsVsOpening:
         }
         decision = deterministic_decision(post)
         assert decision["relevante"] is False
-        assert "noticia" in decision["motivo"].lower() or "convocatoria" in decision["motivo"].lower()
+        assert (
+            "noticia" in decision["motivo"].lower()
+            or "convocatoria" in decision["motivo"].lower()
+        )
 
     def test_convocatoria_abre_pasa(self):
         post = {
@@ -232,7 +237,10 @@ class TestRelevantMatches:
         post = {
             "title": "Ingeniero Junior Mina",
             "company": "Codelco",
-            "content": "Se busca ingeniero civil de minas para faena en Calama. Recién titulado o sin experiencia.",
+            "content": (
+                "Se busca ingeniero civil de minas para faena en Calama. "
+                "Recién titulado o sin experiencia."
+            ),
             "is_listing": True,
         }
         decision = deterministic_decision(post)
@@ -244,7 +252,10 @@ class TestRelevantMatches:
         post = {
             "title": "Trainee Ingeniería Minas",
             "company": "BHP",
-            "content": "Programa trainee para ingenieros civiles de minas. Sin experiencia requerida.",
+            "content": (
+                "Programa trainee para ingenieros civiles de minas. "
+                "Sin experiencia requerida."
+            ),
             "is_listing": True,
         }
         decision = deterministic_decision(post)
@@ -289,11 +300,15 @@ class TestConsultoraLists:
     """Tests for consulting companies listing multiple careers including mining."""
 
     def test_consultora_list_with_minas_rejected_without_context(self):
-        """Consultora listing 'ingeniería civil (industrial, minas, mecánica)' without mining context should be rejected."""
+        """Consultora listing 'ingeniería civil (industrial, minas, mecánica)'
+        without mining context should be rejected."""
         post = {
             "title": "Ingeniero Junior Proyectos",
             "company": "Consultora XYZ",
-            "content": "Se busca ingeniero civil (industrial, minas, mecánica, eléctrica) para proyectos varios.",
+            "content": (
+                "Se busca ingeniero civil (industrial, minas, mecánica, "
+                "eléctrica) para proyectos varios."
+            ),
             "is_listing": True,
         }
         decision = deterministic_decision(post)

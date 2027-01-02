@@ -3,28 +3,25 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 
 from sources.base import (
     SourceError,
-    _get,
     _date_only_fields,
     _is_foreign_location,
     clean_html,
     make_item,
-    log,
 )
-
 
 _BNE_QUERIES = ["trainee", "aprendiz", "junior", "graduado", "mineria", "minas"]
 _BNE_PAGE_SIZE = 25
 
 
 def fetch_bne(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     max_pages = max(1, int(config.get("bne_pages") or os.getenv("BNE_PAGES", "2")))
     api = "https://www.bne.cl/api/ofertas/busqueda"
     headers = {
@@ -33,7 +30,7 @@ def fetch_bne(
         "Referer": "https://www.bne.cl/buscar-empleo",
         "Origin": "https://www.bne.cl",
     }
-    offers: Dict[str, Dict[str, Any]] = {}
+    offers: dict[str, dict[str, Any]] = {}
     ok_calls = 0
     last_error = ""
 
@@ -77,7 +74,7 @@ def fetch_bne(
     if ok_calls == 0:
         raise SourceError(last_error or "no se pudo consultar BNE")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for jid, o in offers.items():
         emp = o.get("empresario") if isinstance(o.get("empresario"), dict) else {}
         company = clean_html(emp.get("nombreComercial") or "")  # type: ignore[union-attr]
@@ -86,9 +83,9 @@ def fetch_bne(
         # mypy doesn't narrow the type after isinstance check for TypedDict-like objects
         comuna_dict: dict = comuna if isinstance(comuna, dict) else {}
         region_dict: dict = region if isinstance(region, dict) else {}
-        location = ", ".join(
-            x for x in (clean_html(comuna_dict.get("nombre")), clean_html(region_dict.get("nombre"))) if x
-        )
+        comuna_nombre = clean_html(comuna_dict.get("nombre"))
+        region_nombre = clean_html(region_dict.get("nombre"))
+        location = ", ".join(x for x in (comuna_nombre, region_nombre) if x)
         if _is_foreign_location(location):
             continue
         date_local, date_gmt = _date_only_fields(str(o.get("fechaPublicacion") or ""))

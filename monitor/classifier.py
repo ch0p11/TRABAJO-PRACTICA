@@ -4,55 +4,63 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
-from monitor.patterns import ClassifierPatterns
 from monitor.config import config
-
+from monitor.patterns import ClassifierPatterns
 
 # Prompt para Gemini
-GEMINI_PROMPT = """Eres un filtro de TRABAJO JUNIOR para un egresado de Ingeniería Civil en Minas / Ingeniero de Minas en Chile.
-Recibirás una publicación de empleabilidad de un medio minero o un aviso de una bolsa de trabajo/portal de empleo.
+GEMINI_PROMPT = (
+    "Eres un filtro de TRABAJO JUNIOR para un egresado de Ingeniería Civil en Minas "
+    "/ Ingeniero de Minas en Chile.\n"
+    "Recibirás una publicación de empleabilidad de un medio minero o un aviso "
+    "de una bolsa de trabajo/portal de empleo.\n\n"
+    "NO BUSCAMOS PRÁCTICAS NI MEMORIAS: el usuario ya encontró práctica. Cualquier "
+    "aviso de práctica profesional, practicante, memoria de título o internship debe "
+    "marcarse relevante=false (tipo \"ninguno\"), aunque sea de Ingeniería en Minas.\n\n"
+    "REGLA DE ORO: el usuario quiere su PRIMER TRABAJO en CUALQUIER ÁREA de la "
+    "minería, en un puesto de INGENIERÍA (idealmente Ingeniería Civil en Minas). No "
+    "bastan \"minería\", \"aprendiz\" o \"sin experiencia\": el aviso debe ser un puesto "
+    "o programa de ENTRADA para un perfil de ingeniería.\n\n"
+    "Único tipo relevante: \"aprendiz\": puesto inicial aprendiz, trainee, junior, "
+    "programa de graduados / graduate program, jóvenes profesionales, primer empleo "
+    "o \"sin experiencia\", orientado a ingeniería (idealmente Ingeniería en Minas) en "
+    "una empresa minera, de ingeniería/minería o proveedora del sector. Un programa "
+    "genérico de aprendices de planta, operadores o técnicos NO cuenta.\n\n"
+    "Marca relevante=false si:\n"
+    "- Es práctica profesional, memoria, practicante, memorista o internship "
+    "(búsqueda desactivada).\n"
+    "- El puesto es operativo, técnico, de servicio u oficio, aunque mencione "
+    "minería o \"sin experiencia\": guardia/vigilante/seguridad, operador, "
+    "mantenedor/mecánico, técnico, muestreador, chofer/conductor, ayudante/"
+    "auxiliar/peon, aseo, soldador, albañil, gasfiter, carpintero, bodeguero, etc.\n"
+    "- Es un puesto de otra carrera/área (recursos humanos, formación/capacitación, "
+    "marketing, ventas, comunicaciones, contabilidad/finanzas, administración, "
+    "logística/compras, prevención de riesgos, geología, metalurgia, ambiente, "
+    "datos/analítica/software, derecho, psicología, etc.) o de otra ingeniería "
+    "(mecánica, eléctrica, electrónica, industrial, química, civil obras, "
+    "estructural, hidráulica, geotecnia, automatización, telecomunicaciones...), "
+    "SALVO que el aviso incluya también explícitamente la carrera de Ingeniería "
+    "(Civil) en Minas.\n"
+    "- Es una consultora/empresa genérica que lista \"ingeniería civil (industrial, "
+    "minas, mecánica...)\" sin contexto minero propio: la palabra \"minas\" en una "
+    "lista de carreras no basta si el aviso no es de minería.\n"
+    "- Es una noticia sobre personas que YA ingresaron o fueron seleccionadas, en "
+    "vez de una convocatoria abierta.\n"
+    "- Es una guía, artículo, ranking, resumen de noticias, o una oferta para "
+    "profesionales con experiencia o jefaturas/supervisión.\n"
+    "- No hay información suficiente de que sea una oportunidad abierta y atingente "
+    "al perfil.\n\n"
+    "Responde SOLO un objeto JSON válido, sin markdown, con esta forma:\n"
+    "{\"relevante\": true|false, \"tipo\": \"aprendiz\"|\"ninguno\",\n"
+    " \"resumen\": \"máximo 2 frases en español: empresa, programa/cargo, requisito "
+    "clave y plazo si aparece\",\n"
+    " \"motivo\": \"breve justificación\"}\n"
+    "Si relevant=false, usa tipo \"ninguno\" y resumen \"\"."
+)
 
-NO BUSCAMOS PRÁCTICAS NI MEMORIAS: el usuario ya encontró práctica. Cualquier aviso de práctica
-profesional, practicante, memoria de título o internship debe marcarse relevante=false (tipo "ninguno"),
-aunque sea de Ingeniería en Minas.
 
-REGLA DE ORO: el usuario quiere su PRIMER TRABAJO en CUALQUIER ÁREA de la minería, en un puesto de
-INGENIERÍA (idealmente Ingeniería Civil en Minas). No bastan "minería", "aprendiz" o "sin experiencia":
-el aviso debe ser un puesto o programa de ENTRADA para un perfil de ingeniería.
-
-Único tipo relevante: "aprendiz": puesto inicial aprendiz, trainee, junior, programa de graduados /
-graduate program, jóvenes profesionales, primer empleo o "sin experiencia", orientado a ingeniería
-(idealmente Ingeniería en Minas) en una empresa minera, de ingeniería/minería o proveedora del sector.
-Un programa genérico de aprendices de planta, operadores o técnicos NO cuenta.
-
-Marca relevante=false si:
-- Es práctica profesional, memoria, practicante, memorista o internship (búsqueda desactivada).
-- El puesto es operativo, técnico, de servicio u oficio, aunque mencione minería o "sin experiencia":
-  guardia/vigilante/seguridad, operador, mantenedor/mecánico, técnico, muestreador, chofer/conductor,
-  ayudante/auxiliar/peon, aseo, soldador, albañil, gasfiter, carpintero, bodeguero, etc.
-- Es un puesto de otra carrera/área (recursos humanos, formación/capacitación, marketing, ventas,
-  comunicaciones, contabilidad/finanzas, administración, logística/compras, prevención de riesgos,
-  geología, metalurgia, ambiente, datos/analítica/software, derecho, psicología, etc.) o de otra
-  ingeniería (mecánica, eléctrica, electrónica, industrial, química, civil obras, estructural, hidráulica,
-  geotecnia, automatización, telecomunicaciones...), SALVO que el aviso incluya también explícitamente
-  la carrera de Ingeniería (Civil) en Minas.
-- Es una consultora/empresa genérica que lista "ingeniería civil (industrial, minas, mecánica...)" sin
-  contexto minero propio: la palabra "minas" en una lista de carreras no basta si el aviso no es de minería.
-- Es una noticia sobre personas que YA ingresaron o fueron seleccionadas, en vez de una convocatoria abierta.
-- Es una guía, artículo, ranking, resumen de noticias, o una oferta para profesionales con experiencia
-  o jefaturas/supervisión.
-- No hay información suficiente de que sea una oportunidad abierta y atingente al perfil.
-
-Responde SOLO un objeto JSON válido, sin markdown, con esta forma:
-{"relevante": true|false, "tipo": "aprendiz"|"ninguno",
- "resumen": "máximo 2 frases en español: empresa, programa/cargo, requisito clave y plazo si aparece",
- "motivo": "breve justificación"}
-Si relevant=false, usa tipo "ninguno" y resumen ""."""
-
-
-def _parse_json_object(raw: str) -> Optional[Dict[str, Any]]:
+def _parse_json_object(raw: str) -> dict[str, Any] | None:
     raw = (raw or "").strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.S | re.I).strip()
     try:
@@ -75,9 +83,9 @@ def _parse_json_object(raw: str) -> Optional[Dict[str, Any]]:
 class ClassifierEngine:
     """Motor de clasificación determinista + opcional Gemini."""
 
-    def __init__(self, patterns: Optional[ClassifierPatterns] = None):
+    def __init__(self, patterns: ClassifierPatterns | None = None):
         self.patterns = patterns or ClassifierPatterns.default()
-        self._gemini_client: Optional[object] = None
+        self._gemini_client: object | None = None
 
     # ------------------------------------------------------------------
     # Utilidades de texto
@@ -93,18 +101,20 @@ class ClassifierEngine:
         return self.patterns.strip_practice_noise(folded)
 
     def _clean_head(self, title: str, excerpt: str, meta: str) -> str:
-        return self._simplify_gender(self._fold(" . ".join(part for part in (title, excerpt, meta) if part)))
+        parts = [p for p in (title, excerpt, meta) if p]
+        return self._simplify_gender(self._fold(" . ".join(parts)))
 
     # ------------------------------------------------------------------
     # Clasificación determinista
     # ------------------------------------------------------------------
-    def deterministic_decision(self, post: Dict[str, Any]) -> Dict[str, Any]:
+    def deterministic_decision(self, post: dict[str, Any]) -> dict[str, Any]:
         """Clasificación sin LLM. Devuelve dict con relevante, tipo, resumen, motivo."""
         title = str(post.get("title") or "")
         excerpt = str(post.get("excerpt") or "")
         meta = str(post.get("meta") or "")
         company = str(post.get("company") or "")
-        text = str(post.get("text") or " ".join([title, excerpt, str(post.get("content") or ""), meta]))
+        content = str(post.get("content") or "")
+        text = str(post.get("text") or " ".join([title, excerpt, content, meta]))
         is_listing = bool(post.get("is_listing", False))
 
         f_text = self._simplify_gender(self._fold(text))
@@ -120,8 +130,9 @@ class ClassifierEngine:
 
         # Detección de práctica/memoria
         head_practice = bool(self.patterns.PRACTICE_GENERIC_RE.search(clean_head))
-        if not head_practice and is_listing and self.patterns.LISTING_TITLE_PRACTICE_RE.search(clean_title):
-            head_practice = True
+        if not head_practice and is_listing:
+            if self.patterns.LISTING_TITLE_PRACTICE_RE.search(clean_title):
+                head_practice = True
         text_practice = bool(self.patterns.PRACTICE_STRONG_RE.search(clean_text))
         if title_senior and not head_practice:
             text_practice = False
@@ -138,7 +149,9 @@ class ClassifierEngine:
         title_has_mining_career = bool(self.patterns.MINING_CAREER_RE.search(f_title))
         strong_career = bool(self.patterns.MINING_CAREER_RE.search(f_text_with_company))
         generic_careers = bool(self.patterns.GENERIC_MINING_CAREERS_RE.search(f_text_with_company))
-        career_list_mining = pure_context and bool(self.patterns.CAREER_LIST_MINING_RE.search(clean_text))
+        career_list_mining = pure_context and bool(
+            self.patterns.CAREER_LIST_MINING_RE.search(clean_text)
+        )
         career = strong_career or career_list_mining
         mining_context = (
             pure_context or title_has_mining_career or strong_career or generic_careers
@@ -167,11 +180,17 @@ class ClassifierEngine:
         other_study = (
             bool(self.patterns.NON_MINING_STUDY_RE.search(clean_head))
             or bool(self.patterns.NON_MINING_STUDY_RE.search(clean_text))
-            or bool(self.patterns.NON_MINING_STUDY_RE.search(self._simplify_gender(self._fold(company))))
+            or bool(
+                self.patterns.NON_MINING_STUDY_RE.search(
+                    self._simplify_gender(self._fold(company))
+                )
+            )
         )
         engineering_head = bool(self.patterns.ENGINEERING_SIGNAL_RE.search(clean_head))
         if is_listing:
-            engineering_head = engineering_head or bool(self.patterns.ENGINEERING_SIGNAL_RE.search(clean_text))
+            engineering_head = engineering_head or bool(
+                self.patterns.ENGINEERING_SIGNAL_RE.search(clean_text)
+            )
 
         out = {
             "relevante": False,
@@ -254,7 +273,7 @@ class ClassifierEngine:
                 self._gemini_client = False
         return self._gemini_client
 
-    def gemini_decision(self, post: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def gemini_decision(self, post: dict[str, Any]) -> dict[str, Any] | None:
         """Clasifica y resume con Gemini. Devuelve None si falla (se usará el fallback)."""
         client = self._get_gemini_client()
         if not client:
@@ -303,14 +322,14 @@ class ClassifierEngine:
     # ------------------------------------------------------------------
     # Decisión final combinada
     # ------------------------------------------------------------------
-    def decide(self, post: Dict[str, Any], use_gemini: bool = True) -> Dict[str, Any]:
+    def decide(self, post: dict[str, Any], use_gemini: bool = True) -> dict[str, Any]:
         """Decisión final: determinista + opcional Gemini."""
         decision = self.deterministic_decision(post)
 
         if not decision["prefilter"]:
             return decision
 
-        final: Optional[Dict[str, Any]] = None
+        final: dict[str, Any] | None = None
         if use_gemini and config.gemini_enabled and config.gemini_api_key:
             gem = self.gemini_decision(post)
             if gem is not None:

@@ -4,30 +4,28 @@ from __future__ import annotations
 
 import argparse
 import os
-import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
-from sources import SOURCES, SOURCE_NAMES, SourceError, build_http_session
-from monitor.config import config
 from monitor.classifier import ClassifierEngine
+from monitor.config import config
 from monitor.state import (
-    empty_state,
+    CATCHUP_SOURCES,
+    alert_fingerprint_keys,
     load_state,
     save_state,
     state_key,
-    alert_fingerprint_keys,
-    CATCHUP_SOURCES,
 )
 from monitor.telegram import (
+    TelegramError,
     detect_chat_id,
     send_telegram_message,
-    test_telegram,
     startup_message,
-    TelegramError,
+    test_telegram,
 )
+from sources import SOURCE_NAMES, SOURCES, SourceError, build_http_session
 from sources.base import log
 
 
@@ -52,16 +50,16 @@ class MonitorOrchestrator:
         # Estado
         self.state, self.existed = load_state(self.state_path)
         self.migrated = bool(self.state.pop("_migrated", False))
-        self.seen: Dict[str, str] = self.state["seen"]
-        self.initialized: Set[str] = set(self.state.get("initialized_sources") or [])
-        self.alert_fps: Dict[str, str] = self.state.setdefault("alert_fingerprints", {})
+        self.seen: dict[str, str] = self.state["seen"]
+        self.initialized: set[str] = set(self.state.get("initialized_sources") or [])
+        self.alert_fps: dict[str, str] = self.state.setdefault("alert_fingerprints", {})
 
         self.global_first_run = len(self.seen) == 0
         self.first_run = self.global_first_run
         self.cutoff = datetime.now(timezone.utc) - timedelta(days=config.first_run_alert_days)
 
         # IDs ya vistos por fuente
-        self.known_by_source: Dict[str, Set[str]] = {sid: set() for sid in SOURCE_NAMES}
+        self.known_by_source: dict[str, set[str]] = {sid: set() for sid in SOURCE_NAMES}
         for key in self.seen:
             if ":" in key:
                 sid, iid = key.split(":", 1)
@@ -74,14 +72,18 @@ class MonitorOrchestrator:
         self.duplicates_skipped = 0
         self.total_new = 0
         self.ok_sources = 0
-        self.failed_sources: List[str] = []
+        self.failed_sources: list[str] = []
         self.changed = self.migrated
-        self.dry_run_alert_keys: Set[str] = set()
+        self.dry_run_alert_keys: set[str] = set()
 
-    def run_aux_modes(self) -> Optional[int]:
-        """Ejecuta modos auxiliares (--chat-id, --test). Retorna código de salida o None para continuar."""
+    def run_aux_modes(self) -> int | None:
+        """Ejecuta modos auxiliares (--chat-id, --test). Retorna código de
+        salida o None para continuar."""
         if self.args.chat_id:
             return self._run_chat_id()
+        if self.args.test:
+            return self._run_test()
+        return None
         if self.args.test:
             return self._run_test()
         return None
@@ -90,7 +92,10 @@ class MonitorOrchestrator:
         if not self.token:
             log("Falta TELEGRAM_BOT_TOKEN")
             return 2
-        log("Esperando un mensaje para el bot (envía /start o cualquier texto al bot en Telegram)...")
+        log(
+            "Esperando un mensaje para el bot "
+            "(envía /start o cualquier texto al bot en Telegram)..."
+        )
         deadline = time.time() + (self.args.wait or 120)
         while True:
             info = detect_chat_id(self.token)
@@ -156,7 +161,9 @@ class MonitorOrchestrator:
         # Mensaje de bienvenida en el primer run con envío real
         if not self.dry_run and not self.no_start and self.token and self.chat_id:
             if self.first_run and not self.state.get("startup_notified"):
-                if startup_message(self.token, self.chat_id, len(SOURCES), config.first_run_alert_days):
+                if startup_message(
+                    self.token, self.chat_id, len(SOURCES), config.first_run_alert_days
+                ):
                     self.state["startup_notified"] = True
                     self.changed = True
                     log("Mensaje de bienvenida enviado a Telegram")
@@ -165,16 +172,23 @@ class MonitorOrchestrator:
             save_state(self.state_path, self.state)
             log(f"Estado guardado en {self.state_path}")
 
-        failed_txt = f" | fuentes con error: {', '.join(self.failed_sources)}" if self.failed_sources else ""
+        failed_txt = (
+            f" | fuentes con error: {', '.join(self.failed_sources)}"
+            if self.failed_sources
+            else ""
+        )
         log(
-            f"Listo. Fuentes OK: {self.ok_sources}/{len(SOURCES)} | Nuevos revisados: {self.total_new} | "
-            f"alertas enviadas: {self.sent} | sembrados en fuentes nuevas: {self.seeded_items} | "
-            f"duplicados omitidos: {self.duplicates_skipped} | antiguas omitidas en primer run: "
+            f"Listo. Fuentes OK: {self.ok_sources}/{len(SOURCES)} "
+            f"| Nuevos revisados: {self.total_new} "
+            f"| alertas enviadas: {self.sent} "
+            f"| sembrados en fuentes nuevas: {self.seeded_items} "
+            f"| duplicados omitidos: {self.duplicates_skipped} "
+            f"| antiguas omitidas en primer run: "
             f"{self.skipped_old_first_run}{failed_txt}"
         )
         return 0
 
-    def _process_source(self, source: Dict[str, Any]) -> None:
+    def _process_source(self, source: dict[str, Any]) -> None:
         sid = source["id"]
         name = source["name"]
         source_initialized = sid in self.initialized
@@ -238,7 +252,10 @@ class MonitorOrchestrator:
 
             decision = self.classifier.decide(item, use_gemini=not self.no_gemini)
             if not decision["prefilter"]:
-                log(f"· [{sid}:{item['id']}] sin coincidencia: {item['title']} ({decision['motivo']})")
+                log(
+                    f"· [{sid}:{item['id']}] sin coincidencia: "
+                    f"{item['title']} ({decision['motivo']})"
+                )
                 self.seen[key] = item.get("date_gmt") or item.get("date_local") or ""
                 self.changed = True
                 continue
@@ -254,7 +271,10 @@ class MonitorOrchestrator:
 
             fp_keys = alert_fingerprint_keys(item)
             if any((fp in self.alert_fps) or (fp in self.dry_run_alert_keys) for fp in fp_keys):
-                log(f"· [{sid}:{item['id']}] duplicado de una alerta previa; se omite: {item['title']}")
+                log(
+                    f"· [{sid}:{item['id']}] duplicado de una alerta previa; "
+                    f"se omite: {item['title']}"
+                )
                 self.duplicates_skipped += 1
                 self.seen[key] = item.get("date_gmt") or item.get("date_local") or ""
                 self.changed = True
@@ -272,15 +292,24 @@ class MonitorOrchestrator:
                 continue
 
             if not self.token:
-                log("Falta TELEGRAM_BOT_TOKEN; no se envía la alerta (se reintentará en la próxima corrida)")
+                log(
+                    "Falta TELEGRAM_BOT_TOKEN; no se envía la alerta "
+                    "(se reintentará en la próxima corrida)"
+                )
                 continue
             if not self.chat_id:
                 info = detect_chat_id(self.token)
                 if info:
                     self.chat_id = info["id"]
-                    log(f"TELEGRAM_CHAT_ID detectado automáticamente: {self.chat_id} ({info['name']})")
+                    log(
+                        f"TELEGRAM_CHAT_ID detectado automáticamente: "
+                        f"{self.chat_id} ({info['name']})"
+                    )
             if not self.chat_id:
-                log("Falta TELEGRAM_CHAT_ID; no se envía la alerta (se reintentará en la próxima corrida)")
+                log(
+                    "Falta TELEGRAM_CHAT_ID; no se envía la alerta "
+                    "(se reintentará en la próxima corrida)"
+                )
                 continue
             try:
                 send_telegram_message(self.token, self.chat_id, message)

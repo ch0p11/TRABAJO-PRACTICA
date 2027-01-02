@@ -1,10 +1,10 @@
 """Tests for state management (load_state, save_state, migration)."""
 
-import pytest
 import json
 import tempfile
 from pathlib import Path
-from monitor import load_state, save_state, empty_state, STATE_VERSION, state_key
+
+from monitor import STATE_VERSION, empty_state, load_state, save_state, state_key
 
 
 class TestStateManagement:

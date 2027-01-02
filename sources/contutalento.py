@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 
 from sources.base import (
-    SourceError,
     _fetch_wp_cpt,
 )
 
 
 def fetch_contutalento(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     return _fetch_wp_cpt(
         sess,
         base_url="https://contutalento.cl",

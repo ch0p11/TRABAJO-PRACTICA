@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 
 from sources.base import (
-    SourceError,
-    _wp_get_json,
     WP_POST_FIELDS,
     _normalize_wp_post,
+    _wp_get_json,
     log,
 )
 
 
 def fetch_chilepaisminero(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     base = str(config.get("cmp_base_url") or "https://chilepaisminero.com").rstrip("/")
     category_slug = str(config.get("cmp_category_slug") or "trabajo-y-capacitacion")
     fallback_id = int(config.get("cmp_category_id") or 100)
@@ -33,11 +32,17 @@ def fetch_chilepaisminero(
         if isinstance(cats, list) and cats:
             category_id = int(cats[0]["id"])
         else:
-            log(f"Chile País Minero: categoría '{category_slug}' no encontrada; uso id {fallback_id}")
+            log(
+                f"Chile País Minero: categoría '{category_slug}' no encontrada; "
+                f"uso id {fallback_id}"
+            )
     except Exception as exc:
-        log(f"Chile País Minero: fallo al consultar categoría ({exc}); uso id {fallback_id}")
+        log(
+            f"Chile País Minero: fallo al consultar categoría ({exc}); "
+            f"uso id {fallback_id}"
+        )
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     per_page = 50
     max_pages = 4
     for page in range(1, max_pages + 1):

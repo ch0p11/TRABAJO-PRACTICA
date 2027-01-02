@@ -5,31 +5,31 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
 
 from sources.base import (
     SourceError,
-    _get,
-    _date_only_fields,
-    _now_fields,
-    _is_foreign_location,
-    _fetch_jobposting_ld,
-    _location_from_jobposting,
-    clean_html,
-    make_item,
-    _detail_cap,
     _candidate_title_for_detail,
+    _date_only_fields,
+    _detail_cap,
+    _fetch_jobposting_ld,
+    _get,
+    _is_foreign_location,
+    _location_from_jobposting,
     _mining_hint,
+    _now_fields,
+    clean_html,
     log,
+    make_item,
 )
 
 
 def _fetch_linkedin_detail(
     sess: requests.Session, link: str
-) -> Tuple[Optional[Dict[str, Any]], int]:
+) -> tuple[dict[str, Any] | None, int]:
     """Devuelve (detalle, status HTTP). status 0 indica error de red."""
     try:
         resp = _get(sess, link, timeout=20, headers={"Accept": "text/html,application/xhtml+xml"})
@@ -38,7 +38,7 @@ def _fetch_linkedin_detail(
     if resp.status_code >= 400:
         return None, resp.status_code
     soup = BeautifulSoup(resp.text, "html.parser")
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     obj = _fetch_jobposting_ld(soup)
     if obj:
         out["description"] = clean_html(obj.get("description"))
@@ -63,8 +63,8 @@ def _fetch_linkedin_detail(
 
 
 def fetch_linkedin(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     # Solo trabajo de entrada (sin prácticas/memorias).
     queries = [
         "trainee mineria",
@@ -78,7 +78,7 @@ def fetch_linkedin(
         "primer empleo ingeniero minas",
     ]
     base = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
-    cards: Dict[str, Dict[str, Any]] = {}
+    cards: dict[str, dict[str, Any]] = {}
     ok = 0
     last_error = ""
     for q in queries:
@@ -137,10 +137,10 @@ def fetch_linkedin(
     if ok == 0 and not cards:
         raise SourceError(last_error or "no se pudo consultar LinkedIn")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     enrich = bool(config.get("enrich", True))
     max_details = _detail_cap(config, "linkedin_max_details", "LINKEDIN_MAX_DETAILS", 8)
-    detail_for: Dict[str, Dict[str, Any]] = {}
+    detail_for: dict[str, dict[str, Any]] = {}
     if enrich and max_details > 0:
         candidates = [
             (jid, c) for jid, c in cards.items() if _candidate_title_for_detail(c["title"])

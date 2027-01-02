@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 import yaml
 
@@ -18,17 +18,17 @@ KEEP_ALERT_FINGERPRINTS = 8000
 class Config:
     """Configuración centralizada con interpolación de variables de entorno."""
 
-    def __init__(self, config_path: Optional[Path] = None):
+    def __init__(self, config_path: Path | None = None):
         self.config_path = config_path or Path(__file__).resolve().parents[2] / "config.yaml"
         self._data = self._load()
 
-    def _load(self) -> Dict[str, Any]:
+    def _load(self) -> dict[str, Any]:
         if not self.config_path.exists():
             return {}
         try:
             text = self.config_path.read_text(encoding="utf-8")
             # Interpolación simple de variables de entorno: ${VAR:-default}
-            def replace_env(match: "re.Match[str]") -> str:
+            def replace_env(match: re.Match[str]) -> str:
                 var_expr = match.group(1)
                 if ":-" in var_expr:
                     var, default = var_expr.split(":-", 1)
@@ -51,7 +51,7 @@ class Config:
                 return default
         return data
 
-    def get_source_config(self, source_id: str) -> Dict[str, Any]:
+    def get_source_config(self, source_id: str) -> dict[str, Any]:
         """Configuración específica de una fuente con defaults."""
         defaults = {
             "max_details": 8,
@@ -74,7 +74,9 @@ class Config:
 
     @property
     def gemini_model(self) -> str:
-        return self.get("gemini.model", "gemini-2.5-flash") or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        return self.get("gemini.model", "gemini-2.5-flash") or os.getenv(
+            "GEMINI_MODEL", "gemini-2.5-flash"
+        )
 
     @property
     def gemini_enabled(self) -> bool:
@@ -87,7 +89,10 @@ class Config:
 
     @property
     def first_run_alert_days(self) -> int:
-        return int(self.get("state.first_run_alert_days", 7) or os.getenv("FIRST_RUN_ALERT_DAYS", "7"))
+        return int(
+            self.get("state.first_run_alert_days", 7)
+            or os.getenv("FIRST_RUN_ALERT_DAYS", "7")
+        )
 
     @property
     def keep_seen(self) -> int:

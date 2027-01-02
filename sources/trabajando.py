@@ -3,29 +3,33 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 import requests
 from bs4 import BeautifulSoup
 
 from sources.base import (
     SourceError,
-    _get,
-    _parse_datetime_flexible,
-    _fields_from_local,
-    _now_fields,
-    _is_foreign_location,
-    clean_html,
-    slugify,
-    make_item,
-    log,
-    _detail_cap,
     _candidate_title_for_detail,
+    _detail_cap,
+    _fields_from_local,
+    _get,
+    _is_foreign_location,
     _mining_hint,
+    _now_fields,
+    _parse_datetime_flexible,
+    clean_html,
+    make_item,
+    slugify,
 )
 
 
-def _resolve_nuxt(raw: List[Any], index: Any, memo: Optional[Dict[int, Any]] = None, depth: int = 0) -> Any:
+def _resolve_nuxt(
+    raw: list[Any],
+    index: Any,
+    memo: dict[int, Any] | None = None,
+    depth: int = 0,
+) -> Any:
     if not isinstance(index, int) or isinstance(index, bool) or index < 0 or index >= len(raw):
         return index
     if depth > 50:
@@ -43,7 +47,7 @@ def _resolve_nuxt(raw: List[Any], index: Any, memo: Optional[Dict[int, Any]] = N
         return out
     if isinstance(val, dict):
         memo[index] = {}
-        out_dict: Dict[str, Any] = {}
+        out_dict: dict[str, Any] = {}
         memo[index] = out_dict
         for k, x in val.items():
             out_dict[k] = _resolve_nuxt(raw, x, memo, depth + 1)
@@ -53,8 +57,8 @@ def _resolve_nuxt(raw: List[Any], index: Any, memo: Optional[Dict[int, Any]] = N
 
 
 def _fetch_trabajando_page(
-    sess: requests.Session, landing: str, known_ids: Set[str]
-) -> Tuple[List[Dict[str, Any]], bool]:
+    sess: requests.Session, landing: str, known_ids: set[str]
+) -> tuple[list[dict[str, Any]], bool]:
     url = f"https://www.trabajando.cl/trabajo-{landing}"
     resp = _get(sess, url, timeout=30)
     if resp.status_code >= 400:
@@ -70,10 +74,16 @@ def _fetch_trabajando_page(
     if not isinstance(raw, list):
         raise SourceError(f"formato inesperado en {url}")
 
-    items: List[Dict[str, Any]] = []
-    seen_in_page: Set[str] = set()
+    items: list[dict[str, Any]] = []
+    seen_in_page: set[str] = set()
     for i, val in enumerate(raw):
-        if not (isinstance(val, dict) and "idOferta" in val and "nombreCargo" in val and "fechaPublicacion" in val):
+        is_valid = (
+            isinstance(val, dict)
+            and "idOferta" in val
+            and "nombreCargo" in val
+            and "fechaPublicacion" in val
+        )
+        if not is_valid:
             continue
         job = _resolve_nuxt(raw, i, {}, 0)
         if not isinstance(job, dict):
@@ -121,7 +131,7 @@ def _fetch_trabajando_page(
     return items, True
 
 
-def _fetch_trabajando_detail(sess: requests.Session, oid: str) -> Optional[Dict[str, Any]]:
+def _fetch_trabajando_detail(sess: requests.Session, oid: str) -> dict[str, Any] | None:
     """Detalle JSON de una oferta (descripción completa, requisitos, carreras, slug)."""
     url = f"https://www.trabajando.cl/api/ofertas/{oid}"
     try:
@@ -137,7 +147,7 @@ def _fetch_trabajando_detail(sess: requests.Session, oid: str) -> Optional[Dict[
     return data if isinstance(data, dict) else None
 
 
-def _trabajando_location(data: Dict[str, Any]) -> str:
+def _trabajando_location(data: dict[str, Any]) -> str:
     loc = data.get("ubicacion")
     if isinstance(loc, dict):
         parts = [loc.get("nombreComuna"), loc.get("nombreRegion"), loc.get("nombrePais")]
@@ -146,13 +156,13 @@ def _trabajando_location(data: Dict[str, Any]) -> str:
 
 
 def fetch_trabajando(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     # Sin landing de práctica profesional (búsqueda desactivada).
     landings = ["mineria", "sin-experiencia"]
-    items_by_id: Dict[str, Dict[str, Any]] = {}
+    items_by_id: dict[str, dict[str, Any]] = {}
     ok = 0
-    errors: List[str] = []
+    errors: list[str] = []
     for landing in landings:
         try:
             page_items, _ = _fetch_trabajando_page(sess, landing, known_ids)
@@ -240,7 +250,7 @@ def fetch_trabajando(
             rebuilt["_landing"] = landing
             items_by_id[jid] = rebuilt
 
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for it in items_by_id.values():
         it.pop("_landing", None)
         result.append(it)

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import html
+import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any
 
 import requests
-
-from monitor.config import config
-
 
 TG_API = "https://api.telegram.org/bot{token}/{method}"
 TYPE_LABEL = {
@@ -23,16 +21,16 @@ class TelegramError(RuntimeError):
     pass
 
 
-def tg_call(token: str, method: str, payload: Dict[str, Any], timeout: int = 25) -> Dict[str, Any]:
+def tg_call(token: str, method: str, payload: dict[str, Any], timeout: int = 25) -> dict[str, Any]:
     url = TG_API.format(token=token, method=method)
-    last_exc: Optional[Exception] = None
+    last_exc: Exception | None = None
     for attempt in range(3):
         try:
             resp = requests.post(url, json=payload, timeout=timeout)
             try:
                 data = resp.json()
-            except ValueError:
-                raise TelegramError(f"Telegram HTTP {resp.status_code}")
+            except ValueError as exc:
+                raise TelegramError(f"Telegram HTTP {resp.status_code}") from exc
             if data.get("ok"):
                 return data  # type: ignore[no-any-return]
             retry_after = (data.get("parameters") or {}).get("retry_after")
@@ -51,7 +49,7 @@ def tg_call(token: str, method: str, payload: Dict[str, Any], timeout: int = 25)
     raise TelegramError(f"Error de red con Telegram: {last_exc}")
 
 
-def detect_chat_id(token: str) -> Optional[Dict[str, Any]]:
+def detect_chat_id(token: str) -> dict[str, Any] | None:
     """Busca el último chat que le escribió al bot (getUpdates)."""
     try:
         data = tg_call(
@@ -61,7 +59,10 @@ def detect_chat_id(token: str) -> Optional[Dict[str, Any]]:
             timeout=20,
         )
     except TelegramError as exc:
-        print(f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%SZ')}] No se pudo consultar getUpdates: {exc}")
+        print(
+            f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%SZ')}] "
+            f"No se pudo consultar getUpdates: {exc}"
+        )
         return None
     for upd in reversed(data.get("result") or []):
         for key in ("message", "edited_message", "channel_post"):
@@ -71,7 +72,12 @@ def detect_chat_id(token: str) -> Optional[Dict[str, Any]]:
                 return {
                     "id": str(chat.get("id")),
                     "type": chat.get("type"),
-                    "name": chat.get("title") or chat.get("first_name") or chat.get("username") or "",
+                    "name": (
+                        chat.get("title")
+                        or chat.get("first_name")
+                        or chat.get("username")
+                        or ""
+                    ),
                     "username": chat.get("username") or "",
                 }
     return None
@@ -84,7 +90,7 @@ def _display_date(date_local: Any) -> str:
     return fecha
 
 
-def format_alert(post: Dict[str, Any], decision: Dict[str, Any]) -> str:
+def format_alert(post: dict[str, Any], decision: dict[str, Any]) -> str:
     tipo = decision.get("tipo", "practica")
     etiqueta = TYPE_LABEL.get(tipo, "Oportunidad")
     resumen = (decision.get("resumen") or post.get("excerpt") or post.get("content") or "").strip()
@@ -150,16 +156,18 @@ def test_telegram(token: str, chat_id: str) -> bool:
 def startup_message(token: str, chat_id: str, num_sources: int, first_run_days: int) -> bool:
     """Envía mensaje de bienvenida en primer run."""
     try:
-        send_telegram_message(
-            token,
-            chat_id,
+        msg = (
             "🟢 <b>Monitor de trabajo junior en minería activo</b>\n\n"
-            f"Revisaré varias veces por hora {num_sources} fuentes (portales de empleo, bolsas públicas y "
-            "medios mineros) y te avisaré cuando aparezcan trabajos de aprendiz, trainee, "
-            "junior, graduados o sin experiencia para el perfil de ingeniería civil de minas.\n"
+            f"Revisaré varias veces por hora {num_sources} fuentes "
+            "(portales de empleo, bolsas públicas y medios mineros) "
+            "y te avisaré cuando aparezcan trabajos de aprendiz, trainee, "
+            "junior, graduados o sin experiencia para el perfil de "
+            "ingeniería civil de minas.\n"
             "Las prácticas y memorias ya no se monitorean.\n"
-            f"⚠️ Revisión inicial: solo se alertan publicaciones de los últimos {first_run_days} días.",
+            f"⚠️ Revisión inicial: solo se alertan publicaciones de los "
+            f"últimos {first_run_days} días."
         )
+        send_telegram_message(token, chat_id, msg)
         return True
     except TelegramError:
         return False
@@ -170,6 +178,3 @@ def fold(text: Any) -> str:
     norm = unicodedata.normalize("NFKD", str(text or ""))
     norm = "".join(ch for ch in norm if not unicodedata.combining(ch))
     return re.sub(r"\s+", " ", norm).lower().strip()
-
-
-import re

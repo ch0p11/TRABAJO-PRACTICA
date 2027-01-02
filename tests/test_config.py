@@ -1,10 +1,10 @@
 """Tests for configuration loading."""
 
-import pytest
 import os
-import yaml
 from pathlib import Path
-from monitor import DEFAULT_STATE_FILE, FIRST_RUN_ALERT_DAYS, KEEP_SEEN, KEEP_ALERT_FINGERPRINTS
+
+import pytest
+import yaml
 
 
 def test_env_vars_with_defaults(monkeypatch):
@@ -12,11 +12,11 @@ def test_env_vars_with_defaults(monkeypatch):
     # Test that env vars override defaults
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
     monkeypatch.setenv("CHILETRABAJOS_MAX_DETAILS", "4")
-    
+
     # These are the actual values used in monitor.py
     token = os.getenv("TELEGRAM_BOT_TOKEN") or ""
     max_details = int(os.getenv("CHILETRABAJOS_MAX_DETAILS", "8"))
-    
+
     assert token == "123:abc"
     assert max_details == 4
 
@@ -27,10 +27,10 @@ def test_defaults_when_env_missing():
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("CHILETRABAJOS_MAX_DETAILS", raising=False)
-    
+
     token = os.getenv("TELEGRAM_BOT_TOKEN") or ""
     max_details = int(os.getenv("CHILETRABAJOS_MAX_DETAILS", "8"))
-    
+
     assert token == ""
     assert max_details == 8
     monkeypatch.undo()

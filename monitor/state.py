@@ -7,7 +7,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 from monitor.config import config
@@ -36,7 +36,7 @@ _GENERIC_COMPANIES = {
 }
 
 
-def empty_state() -> Dict[str, Any]:
+def empty_state() -> dict[str, Any]:
     return {
         "version": STATE_VERSION,
         "seen": {},
@@ -77,9 +77,9 @@ def _first_location_token(location: Any) -> str:
     return re.split(r"[,/|]", folded, maxsplit=1)[0].strip()
 
 
-def alert_fingerprint_keys(item: Dict[str, Any]) -> List[str]:
+def alert_fingerprint_keys(item: dict[str, Any]) -> list[str]:
     """Claves para no alertar dos veces el mismo aviso desde fuentes distintas."""
-    keys: List[str] = []
+    keys: list[str] = []
     url = canonical_url(item.get("link"))
     if url:
         keys.append("u:" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:20])
@@ -98,7 +98,7 @@ def alert_fingerprint_keys(item: Dict[str, Any]) -> List[str]:
     return keys
 
 
-def load_state(path: Path) -> Tuple[Dict[str, Any], bool]:
+def load_state(path: Path) -> tuple[dict[str, Any], bool]:
     """Devuelve (estado, existía). Migra el formato v1 a v2."""
     if not path.exists():
         return empty_state(), False
@@ -107,14 +107,17 @@ def load_state(path: Path) -> Tuple[Dict[str, Any], bool]:
         if not isinstance(data, dict):
             raise ValueError("estado inválido")
     except Exception as exc:
-        print(f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%SZ')}] Estado ilegible en {path} ({exc}); se reinicia")
+        print(
+            f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%SZ')}] "
+            f"Estado ilegible en {path} ({exc}); se reinicia"
+        )
         return empty_state(), False
 
     migrated = False
     raw_seen = data.get("seen")
     if not isinstance(raw_seen, dict):
         raw_seen = {}
-    new_seen: Dict[str, str] = {}
+    new_seen: dict[str, str] = {}
     for k, v in raw_seen.items():
         ks = str(k)
         if ks.isdigit():
@@ -137,7 +140,9 @@ def load_state(path: Path) -> Tuple[Dict[str, Any], bool]:
         if sid in SOURCE_NAMES and sid not in init_set:
             init_set.add(sid)
             migrated = True
-    if any(k.startswith("chilepaisminero:") for k in new_seen) and "chilepaisminero" not in init_set:
+    if any(
+        k.startswith("chilepaisminero:") for k in new_seen
+    ) and "chilepaisminero" not in init_set:
         init_set.add("chilepaisminero")
         migrated = True
     data["initialized_sources"] = sorted(init_set)
@@ -152,16 +157,18 @@ def load_state(path: Path) -> Tuple[Dict[str, Any], bool]:
     return data, True
 
 
-def save_state(path: Path, state: Dict[str, Any]) -> None:
+def save_state(path: Path, state: dict[str, Any]) -> None:
     state.pop("_migrated", None)
     state["version"] = STATE_VERSION
-    seen: Dict[str, str] = state.get("seen", {})
+    seen: dict[str, str] = state.get("seen", {})
     if len(seen) > KEEP_SEEN:
         ordered = sorted(seen.items(), key=lambda kv: kv[1] or "", reverse=True)[:KEEP_SEEN]
         state["seen"] = dict(ordered)
-    fps: Dict[str, str] = state.get("alert_fingerprints", {})
+    fps: dict[str, str] = state.get("alert_fingerprints", {})
     if len(fps) > KEEP_ALERT_FINGERPRINTS:
-        ordered_fps = sorted(fps.items(), key=lambda kv: kv[1] or "", reverse=True)[:KEEP_ALERT_FINGERPRINTS]
+        ordered_fps = sorted(
+            fps.items(), key=lambda kv: kv[1] or "", reverse=True
+        )[:KEEP_ALERT_FINGERPRINTS]
         state["alert_fingerprints"] = dict(ordered_fps)
     state["initialized_sources"] = sorted(set(state.get("initialized_sources") or []))
     state["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

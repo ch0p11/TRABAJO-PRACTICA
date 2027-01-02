@@ -3,28 +3,27 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Set
+from typing import Any
 
 import requests
 
 from sources.base import (
     SourceError,
-    _get,
     _check_json_response,
-    _parse_datetime_flexible,
     _fields_from_local,
-    _now_fields,
+    _get,
     _is_foreign_location,
+    _now_fields,
+    _parse_datetime_flexible,
     clean_html,
-    make_item,
     fold,
-    log,
+    make_item,
 )
 
 
 def fetch_portalminero(
-    sess: requests.Session, known_ids: Set[str], config: Dict[str, Any]
-) -> List[Dict[str, Any]]:
+    sess: requests.Session, known_ids: set[str], config: dict[str, Any]
+) -> list[dict[str, Any]]:
     page_url = "https://www.portalminero.com/ofertas-laborales"
     resp = _get(sess, page_url)
     if resp.status_code >= 400:
@@ -47,7 +46,7 @@ def fetch_portalminero(
     if not isinstance(ofertas, list):
         raise SourceError("respuesta inesperada de Portal Minero")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for raw in ofertas:
         if not isinstance(raw, dict):
             continue
@@ -67,7 +66,11 @@ def fetch_portalminero(
             company = empresa or ""
         company = clean_html(company)
         location_parts = [raw.get("ciudad"), raw.get("pais")]
-        location = ", ".join(str(x).strip() for x in location_parts if x and str(x).strip() not in ("None", "null"))
+        location = ", ".join(
+            str(x).strip()
+            for x in location_parts
+            if x and str(x).strip() not in ("None", "null")
+        )
 
         extra_parts = [
             str(raw.get("profesion") or ""),
