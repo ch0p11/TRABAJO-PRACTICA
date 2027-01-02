@@ -47,7 +47,7 @@ Issues = "https://github.com/ch0p11/TRABAJO-PRACTICA/issues"
 Changelog = "https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/CHANGELOG.md"
 
 [project.scripts]
-monitor = "monitor:main"
+monitor = "monitor.cli:main"
 
 [project.optional-dependencies]
 dev = [
@@ -64,7 +64,7 @@ docs = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["."]
+packages = ["monitor", "sources"]
 
 [tool.ruff]
 line-length = 100

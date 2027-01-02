@@ -12,7 +12,7 @@ def test_chiletrabajos_fetch_basic(mock_session):
     """Test basic Chiletrabajos fetching with mocked HTML."""
     list_html = '''
     <div class="job-item">
-        <h2 class="title"><a href="/trabajo/12345">Ingeniero Junior Mina</a></h2>
+        <h2 class="title"><a href="/trabajo/ingeniero-junior-mina-12345">Ingeniero Junior Mina</a></h2>
         <h3 class="meta"><a href="/empresa/codelco">Codelco</a></h3>
         <h3 class="meta">Calama, Antofagasta</h3>
         <p class="description">Se busca ingeniero civil de minas para faena en Calama. Recién titulado.</p>
@@ -20,19 +20,34 @@ def test_chiletrabajos_fetch_basic(mock_session):
     '''
     detail_html = '''
     <script type="application/ld+json">
-    {"@type":"JobPosting","title":"Ingeniero Junior Mina","description":"Descripción completa con requisitos...",
+    {"@type":"JobPosting","title":"Ingeniero Junior Mina","description":"Descripción completa: Ingeniero civil de minas para faena en Calama. Recién titulado. Requisitos...",
      "hiringOrganization":{"@type":"Organization","name":"Codelco"},
      "jobLocation":{"@type":"Place","address":{"addressLocality":"Calama","addressRegion":"Antofagasta","addressCountry":"CL"}},
      "datePosted":"2027-01-15"}
     </script>
     '''
 
-    mock_session.get.side_effect = [
-        Mock(text=list_html, status_code=200),
-        Mock(text=detail_html, status_code=200),
-    ]
+    # Create proper mock responses (Mock(text=..., status_code=...) creates Mock attributes, not values)
+    list_resp = Mock()
+    list_resp.text = list_html
+    list_resp.status_code = 200
+    
+    detail_resp = Mock()
+    detail_resp.text = detail_html
+    detail_resp.status_code = 200
 
-    items = fetch_chiletrabajos(mock_session, set(), {"enrich": True, "chiletrabajos_max_details": 1})
+    # Provide enough responses for all queries/pages (4 queries * 1 page = 4) + detail fetch
+    call_count = [0]
+    def mock_get(*args, **kwargs):
+        call_count[0] += 1
+        if call_count[0] <= 4:
+            return list_resp
+        else:
+            return detail_resp
+    
+    mock_session.get.side_effect = mock_get
+
+    items = fetch_chiletrabajos(mock_session, set(), {"enrich": True, "chiletrabajos_max_details": 1, "chiletrabajos_pages": 1})
 
     assert len(items) == 1
     item = items[0]
@@ -41,7 +56,7 @@ def test_chiletrabajos_fetch_basic(mock_session):
     assert "ingeniero civil de minas" in item["content"].lower()
     assert item["company"] == "Codelco"
     assert "Calama" in item["location"]
-    assert item["link"] == "https://www.chiletrabajos.cl/trabajo/12345"
+    assert item["link"] == "https://www.chiletrabajos.cl/trabajo/ingeniero-junior-mina-12345"
 
 
 def test_chiletrabajos_fetch_empty(mock_session):
@@ -72,13 +87,17 @@ def test_chiletrabajos_known_ids_filtering(mock_session):
     """Test that known IDs are filtered out."""
     list_html = '''
     <div class="job-item">
-        <h2 class="title"><a href="/trabajo/12345">Ingeniero Junior Mina</a></h2>
+        <h2 class="title"><a href="/trabajo/ingeniero-junior-mina-12345">Ingeniero Junior Mina</a></h2>
         <h3 class="meta"><a href="/empresa/codelco">Codelco</a></h3>
         <h3 class="meta">Calama, Antofagasta</h3>
     </div>
     '''
-    mock_session.get.return_value = Mock(text=list_html, status_code=200)
+    list_resp = Mock()
+    list_resp.text = list_html
+    list_resp.status_code = 200
+    mock_session.get.return_value = list_resp
 
+    # ID is extracted from URL pattern -(\d{5,}) -> 12345
     known_ids = {"12345"}
-    items = fetch_chiletrabajos(mock_session, known_ids, {"enrich": False})
+    items = fetch_chiletrabajos(mock_session, known_ids, {"enrich": False, "chiletrabajos_pages": 1})
     assert len(items) == 0

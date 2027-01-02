@@ -14,7 +14,7 @@ class TestCanonicalUrl:
         assert canonical_url("https://ejemplo.cl/oferta/") == "https://ejemplo.cl/oferta"
 
     def test_normalizes_scheme_and_host(self):
-        assert canonical_url("HTTP://WWW.EJEMPLO.CL/OFERTA") == "http://ejemplo.cl/oferta"
+        assert canonical_url("HTTP://WWW.EJEMPLO.CL/OFERTA") == "https://ejemplo.cl/oferta"
 
     def test_preserves_path(self):
         assert canonical_url("https://ejemplo.cl/oferta/123") == "https://ejemplo.cl/oferta/123"

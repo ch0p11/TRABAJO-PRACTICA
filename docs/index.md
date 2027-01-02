@@ -92,11 +92,11 @@ monitor-empleabilidad            # Ejecuta
 - 🧪 **Tests** para fuentes y clasificador
 - 📝 **Documentación** y traducciones
 
-Ver [Guía de contribución](contributing/new-source.md) y [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md).
+Ver [Guía de contribución](contributing/new-source.md) y [Código de Conducta](https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/CODE_OF_CONDUCT.md).
 
 ## 📄 Licencia
 
-[MIT License](../LICENSE) - Libre para uso personal y comercial.
+[MIT License](https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/LICENSE) - Libre para uso personal y comercial.
 
 ## 🙋 Autor
 

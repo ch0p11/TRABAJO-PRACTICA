@@ -112,9 +112,9 @@ class TestExclusions:
 
     def test_operador_excluded(self):
         post = {
-            "title": "Operador Cargador Frontal",
+            "title": "Trainee Operador Cargador Frontal",
             "company": "Minera",
-            "content": "Se busca operador de cargador frontal...",
+            "content": "Se busca trainee operador de cargador frontal...",
             "is_listing": True,
         }
         decision = deterministic_decision(post)
@@ -205,9 +205,9 @@ class TestNewsVsOpening:
 
     def test_noticia_incorpora_desactivada(self):
         post = {
-            "title": "Codelco incorpora 50 nuevos ingenieros",
+            "title": "Codelco incorpora 50 nuevos ingenieros junior",
             "company": "Codelco",
-            "content": "Codelco anunció la incorporación...",
+            "content": "Codelco anunció la incorporación de ingenieros junior...",
             "is_listing": False,
         }
         decision = deterministic_decision(post)

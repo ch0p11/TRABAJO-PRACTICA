@@ -20,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Badges in README
 
 ### Changed
-- Split `sources.py` into modular `sources/` package (one file per source)
 - Improved README with screenshots section, better structure
 - Updated GitHub Actions workflow with lint/test jobs
 

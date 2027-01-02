@@ -55,10 +55,10 @@ nav:
       - Mejorar clasificador: contributing/classifier.md
       - Tests: contributing/testing.md
   - Referencia:
-      - Changelog: CHANGELOG.md
-      - Licencia: LICENSE.md
-      - Seguridad: SECURITY.md
-      - Código de conducta: CODE_OF_CONDUCT.md
+      - Changelog: https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/CHANGELOG.md
+      - Licencia: https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/LICENSE
+      - Seguridad: https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/SECURITY.md
+      - Código de conducta: https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/CODE_OF_CONDUCT.md
 
 markdown_extensions:
   - admonition
