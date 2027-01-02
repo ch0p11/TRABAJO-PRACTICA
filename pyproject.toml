@@ -14,25 +14,7 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "google-genai>=1.0",
 ]
-optional-dependencies = {
-    "dev" = [
-        "ruff>=0.4.0",
-        "mypy>=1.10",
-        "pytest>=8.0",
-        "pytest-cov>=4.1",
-        "pre-commit>=3.6",
-        "hatch>=1.11",
-    ],
-    "docs" = [
-        "mkdocs-material>=9.5",
-        "mkdocstrings[python]>=0.25",
-    ],
-}
-entry-points = {
-    "console_scripts" = [
-        "monitor-empleabilidad = monitor:main",
-    ],
-}
+
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -48,22 +30,38 @@ classifiers = [
     "Topic :: Office/Business",
     "Topic :: Utilities",
 ]
+
 keywords = [
     "mining", "chile", "job-search", "telegram-bot", "automation",
     "entry-level", "trainee", "junior", "github-actions", "gemini-ai"
 ]
-authors = [
-    {name = "ch0p11", email = "ch0p11@users.noreply.github.com"},
-]
-urls = {
-    "Homepage" = "https://github.com/ch0p11/TRABAJO-PRACTICA",
-    "Repository" = "https://github.com/ch0p11/TRABAJO-PRACTICA",
-    "Issues" = "https://github.com/ch0p11/TRABAJO-PRACTICA/issues",
-    "Changelog" = "https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/CHANGELOG.md",
-}
+
+[[project.authors]]
+name = "ch0p11"
+email = "ch0p11@users.noreply.github.com"
+
+[project.urls]
+Homepage = "https://github.com/ch0p11/TRABAJO-PRACTICA"
+Repository = "https://github.com/ch0p11/TRABAJO-PRACTICA"
+Issues = "https://github.com/ch0p11/TRABAJO-PRACTICA/issues"
+Changelog = "https://github.com/ch0p11/TRABAJO-PRACTICA/blob/main/CHANGELOG.md"
 
 [project.scripts]
 monitor = "monitor:main"
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.4.0",
+    "mypy>=1.10",
+    "pytest>=8.0",
+    "pytest-cov>=4.1",
+    "pre-commit>=3.6",
+    "hatch>=1.11",
+]
+docs = [
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.25",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["."]
@@ -87,9 +85,7 @@ ignore = [
     "ARG001", # unused method args (common in callbacks)
     "B008",   # function call in default arg (intentional for config)
 ]
-per-file-ignores = {
-    "tests/*": ["T201", "S101"], # print/assert in tests OK
-}
+per-file-ignores = { "tests/*" = ["T201", "S101"] }
 fixable = ["I", "F", "E", "W", "UP", "C4"]
 format.quote-style = "double"
 format.indent-style = "space"
@@ -141,7 +137,7 @@ exclude_lines = [
     "def __repr__",
     "raise AssertionError",
     "raise NotImplementedError",
-    "if __name__ == .__main__.:",
+    "if __name__ == \"__main__\":",
 ]
 show_missing = true
 skip_covered = true
