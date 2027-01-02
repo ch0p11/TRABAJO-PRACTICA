@@ -251,7 +251,7 @@ class ClassifierPatterns:
         return re.sub(r"\s+", " ", s).strip()
 
     def strip_practice_noise(self, folded: str) -> str:
-        return self.NOISE_RE.sub(" ", folded)
+        return self.NOISE_RE.sub(" ", folded)  # type: ignore[no-any-return]
 
     @property
     def NOISE_RE(self) -> re.Pattern:

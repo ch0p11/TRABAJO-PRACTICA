@@ -66,23 +66,6 @@ _OTHER_ENGINEERING_LOCAL_RE = re.compile(
 )
 
 
-def _candidate_title_for_detail(title: str) -> bool:
-    ft = fold(title)
-    if not _ENTRY_LOCAL_RE.search(ft):
-        return False
-    if _MINING_CAREER_LOCAL_RE.search(ft):
-        return True
-    if _NON_ENGINEERING_LOCAL_RE.search(ft):
-        return False
-    if _OTHER_ENGINEERING_LOCAL_RE.search(ft):
-        return False
-    return True
-
-
-# Import fold from base
-from sources.base import fold
-
-
 def _fetch_computrabajo_detail(sess: requests.Session, link: str) -> Optional[Dict[str, Any]]:
     try:
         resp = _get(sess, link, timeout=20)
@@ -144,14 +127,14 @@ def fetch_computrabajo(
         soup = BeautifulSoup(resp.text, "html.parser")
         for art in soup.select("article.box_offer"):
             h = art.find(["h2", "h1"])
-            a = h.find("a", href=True) if h else None
+            a = h.find("a", href=True) if h else None  # type: ignore[call-arg]
             if not a:
                 continue
-            title = clean_html(a.get_text(" ", strip=True).replace("Postulado", "").replace("Vista", ""))
-            href = a.get("href", "")
+            title = clean_html(a.get_text(" ", strip=True).replace("Postulado", "").replace("Vista", ""))  # type: ignore[union-attr]
+            href = a.get("href", "")  # type: ignore[union-attr]
             if not href:
                 continue
-            link = href.split("#", 1)[0]
+            link = href.split("#", 1)[0]  # type: ignore[union-attr]
             if link.startswith("/"):
                 link = "https://cl.computrabajo.com" + link
             cid = str(art.get("data-id") or art.get("id") or "").strip()
@@ -211,13 +194,13 @@ def fetch_computrabajo(
     for cid, c in cards.items():
         title = c["title"]
         description = ""
-        detail: Optional[Dict[str, Any]] = detail_for.get(cid)
-        if detail:
-            title = detail.get("title") or title
-            company = detail.get("company") or c["company"]
-            location = detail.get("location") or c["location"]
-            description = detail.get("description") or ""
-            date_posted = detail.get("date_posted")
+        detail_data: Optional[Dict[str, Any]] = detail_for.get(cid)
+        if detail_data:
+            title = detail_data.get("title") or title
+            company = detail_data.get("company") or c["company"]
+            location = detail_data.get("location") or c["location"]
+            description = detail_data.get("description") or ""
+            date_posted = detail_data.get("date_posted")
             if date_posted:
                 date_local, date_gmt = _date_only_fields(date_posted)
             else:

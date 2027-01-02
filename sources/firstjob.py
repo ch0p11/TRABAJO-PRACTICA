@@ -59,7 +59,7 @@ def fetch_firstjob(
                 a = card.select_one("a[href^='/oferta/']")
                 if not a:
                     continue
-                href = a["href"].split("?", 1)[0]
+                href = a["href"].split("?", 1)[0]  # type: ignore[union-attr]
                 m = re.match(r"/oferta/(\d+)(?:/|$)", href)
                 if not m:
                     continue

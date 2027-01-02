@@ -80,11 +80,14 @@ def fetch_bne(
     items: List[Dict[str, Any]] = []
     for jid, o in offers.items():
         emp = o.get("empresario") if isinstance(o.get("empresario"), dict) else {}
-        company = clean_html(emp.get("nombreComercial") or "")
+        company = clean_html(emp.get("nombreComercial") or "")  # type: ignore[union-attr]
         region = o.get("region") if isinstance(o.get("region"), dict) else {}
         comuna = o.get("comuna") if isinstance(o.get("comuna"), dict) else {}
+        # mypy doesn't narrow the type after isinstance check for TypedDict-like objects
+        comuna_dict: dict = comuna if isinstance(comuna, dict) else {}
+        region_dict: dict = region if isinstance(region, dict) else {}
         location = ", ".join(
-            x for x in (clean_html(comuna.get("nombre")), clean_html(region.get("nombre"))) if x
+            x for x in (clean_html(comuna_dict.get("nombre")), clean_html(region_dict.get("nombre"))) if x
         )
         if _is_foreign_location(location):
             continue

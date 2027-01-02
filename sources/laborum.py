@@ -54,7 +54,7 @@ def fetch_laborum(
         payload = {"filtros": filtros, "query": query, "internacional": False}
         params = {"pageSize": page_size, "page": 0, "sort": "RECIENTES"}
         try:
-            resp = sess.post(api_url, params=params, json=payload, headers=headers, timeout=25)
+            resp = sess.post(api_url, params=params, json=payload, headers=headers, timeout=25)  # type: ignore[arg-type]
         except requests.RequestException as exc:
             last_error = str(exc)
             continue

@@ -77,7 +77,7 @@ class ClassifierEngine:
 
     def __init__(self, patterns: Optional[ClassifierPatterns] = None):
         self.patterns = patterns or ClassifierPatterns.default()
-        self._gemini_client = None
+        self._gemini_client: Optional[object] = None
 
     # ------------------------------------------------------------------
     # Utilidades de texto

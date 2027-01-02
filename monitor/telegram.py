@@ -34,7 +34,7 @@ def tg_call(token: str, method: str, payload: Dict[str, Any], timeout: int = 25)
             except ValueError:
                 raise TelegramError(f"Telegram HTTP {resp.status_code}")
             if data.get("ok"):
-                return data
+                return data  # type: ignore[no-any-return]
             retry_after = (data.get("parameters") or {}).get("retry_after")
             if resp.status_code == 429 and retry_after and attempt < 2:
                 time.sleep(min(int(retry_after), 30) + 1)

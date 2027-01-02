@@ -78,12 +78,12 @@ class Config:
 
     @property
     def gemini_enabled(self) -> bool:
-        return self.get("gemini.enabled", True)
+        return self.get("gemini.enabled", True)  # type: ignore[no-any-return]
 
     @property
     def state_file(self) -> Path:
         base = Path(__file__).resolve().parents[2]
-        return base / self.get("state.file", "state/seen.json")
+        return base / self.get("state.file", "state/seen.json")  # type: ignore[no-any-return]
 
     @property
     def first_run_alert_days(self) -> int:

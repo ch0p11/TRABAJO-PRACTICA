@@ -86,7 +86,7 @@ def fetch_linkedin(
         try:
             resp = sess.get(
                 base,
-                params=params,
+                params=params,  # type: ignore[arg-type]
                 timeout=25,
                 headers={"Accept": "text/html,application/xhtml+xml", "Referer": "https://www.linkedin.com/jobs/"},
             )
@@ -102,9 +102,9 @@ def fetch_linkedin(
             a = li.select_one("a.base-card__full-link") or li.select_one("a[href*='/jobs/view/']")
             if not a or not a.get("href"):
                 continue
-            link = a["href"].split("?", 1)[0].strip()
+            link = a["href"].split("?", 1)[0].strip()  # type: ignore[union-attr]
             urn = li.get("data-entity-urn") or ""
-            m_urn = re.search(r"(\d+)$", urn)
+            m_urn = re.search(r"(\d+)$", urn)  # type: ignore[arg-type]
             m_url = re.search(r"-(\d+)$", link)
             jid = (m_urn.group(1) if m_urn else (m_url.group(1) if m_url else ""))
             if not jid:

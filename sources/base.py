@@ -212,7 +212,7 @@ def parse_gmt(value: str) -> Optional[datetime]:
 
 def build_http_session(retries: int = 2, retry_403: bool = False) -> requests.Session:
     sess = requests.Session()
-    statuses = (408, 429, 500, 502, 503, 504)
+    statuses: tuple[int, ...] = (408, 429, 500, 502, 503, 504)
     if retry_403:
         statuses = statuses + (403,)
     retry = Retry(
@@ -537,8 +537,8 @@ def _fetch_jobposting_detail(sess: requests.Session, link: str) -> Optional[Dict
             title = clean_html(h1.get_text(" ", strip=True))
     if not title:
         og = soup.find("meta", property="og:title")
-        if og and og.get("content"):
-            title = re.sub(r"\s*[|\-–—]\s*Chiletrabajos\s*$", "", clean_html(og["content"]), flags=re.I)
+        if og and og.get("content"):  # type: ignore[union-attr]
+            title = re.sub(r"\s*[|\-–—]\s*Chiletrabajos\s*$", "", clean_html(og["content"]), flags=re.I)  # type: ignore[index]
     if title:
         out["title"] = title
     org = obj.get("hiringOrganization")

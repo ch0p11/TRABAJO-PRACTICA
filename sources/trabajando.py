@@ -19,6 +19,9 @@ from sources.base import (
     slugify,
     make_item,
     log,
+    _detail_cap,
+    _candidate_title_for_detail,
+    _mining_hint,
 )
 
 
@@ -58,10 +61,10 @@ def _fetch_trabajando_page(
         raise SourceError(f"HTTP {resp.status_code} en {url}")
     soup = BeautifulSoup(resp.text, "html.parser")
     sc = soup.find("script", id="__NUXT_DATA__")
-    if not sc or not (sc.string or sc.get_text()):
+    if not sc or not (sc.string or sc.get_text()):  # type: ignore[union-attr]
         raise SourceError(f"sin __NUXT_DATA__ en {url}")
     try:
-        raw = json.loads(sc.string or sc.get_text())
+        raw = json.loads(sc.string or sc.get_text())  # type: ignore[union-attr]
     except ValueError as exc:
         raise SourceError(f"__NUXT_DATA__ inválido en {url}") from exc
     if not isinstance(raw, list):
