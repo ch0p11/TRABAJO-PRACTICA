@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import argparse
 import sys
+from importlib.metadata import version
 
 from monitor.orchestrator import MonitorOrchestrator
 
 
 def build_parser() -> argparse.ArgumentParser:
+    try:
+        pkg_version = version("monitor-empleabilidad-minera")
+    except Exception:
+        pkg_version = "unknown"
     p = argparse.ArgumentParser(
         description="Monitor multi-fuente de trabajo aprendiz/trainee/junior en minería → Telegram"
+    )
+    p.add_argument(
+        "--version", action="version", version=f"%(prog)s {pkg_version}"
     )
     p.add_argument("--dry-run", action="store_true", help="no envía alertas ni guarda estado")
     p.add_argument("--test", action="store_true", help="envía un mensaje de prueba a Telegram")

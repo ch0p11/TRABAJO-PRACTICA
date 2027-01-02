@@ -41,8 +41,8 @@ jobs:
         run: |
           ls -la dist/
           pip install dist/*.whl
-          monitor-empleabilidad --help
-          monitor-empleabilidad --version
+          monitor --help
+          monitor --version
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
